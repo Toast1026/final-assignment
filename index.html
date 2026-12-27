@@ -1,0 +1,2352 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>沒有回音</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07080c; overflow: hidden; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+    color: #e8dccb;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  #grain, #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+  #grain {
+    opacity: .18;
+    background-image: radial-gradient(rgba(255,255,255,.45) .6px, transparent .7px);
+    background-size: 3px 3px;
+    mix-blend-mode: overlay;
+  }
+  #vignette {
+    background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.45) 100%);
+  }
+  #hud {
+    position: fixed; z-index: 3; left: 20px; top: 16px; right: 20px;
+    display: flex; justify-content: space-between; gap: 16px; pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0,0,0,.6);
+  }
+  #hud h1 { margin: 0 0 8px; font-weight: 500; font-size: 15px; letter-spacing: .18em; }
+  #chapters { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 1.7; color: rgba(232,220,203,.38); }
+  #chapters li.on { color: #f3eadc; }
+  #goal { margin: 0; max-width: 280px; text-align: right; font-size: 14px; line-height: 1.6; color: #f0e6d6; }
+  #carryChip {
+    position: fixed; z-index: 3; right: 20px; bottom: 22px;
+    font-size: 13px; letter-spacing: .04em; color: #e7d3a4;
+    display: none;
+  }
+  #bottom {
+    position: fixed; z-index: 3; left: 50%; bottom: 28px; transform: translateX(-50%);
+    width: min(640px, calc(100% - 40px)); text-align: center; pointer-events: none;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: linear-gradient(to top, rgba(7,8,12,.42), rgba(7,8,12,0));
+    backdrop-filter: blur(2px);
+  }
+  #caption { min-height: 1.4em; font-size: 15px; color: #f6efe4; margin-bottom: 8px; }
+  #line { min-height: 1.5em; font-size: 18px; line-height: 1.55; margin-bottom: 8px; transition: opacity .2s ease; }
+  #prompt { min-height: 1.3em; font-size: 14px; letter-spacing: .08em; color: #f0d7a2; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #cross {
+    position: fixed; z-index: 3; left: 50%; top: 50%; width: 10px; height: 10px;
+    margin: -5px 0 0 -5px; border: 1px solid rgba(240,230,214,.75); border-radius: 50%;
+    pointer-events: none;
+  }
+  #hold {
+    position: fixed; z-index: 3; left: 50%; top: 46%; width: 74px; height: 74px;
+    margin-left: -37px; border-radius: 50%; display: none; pointer-events: none;
+    background: conic-gradient(#f0e2cc calc(var(--p) * 1%), rgba(255,255,255,.14) 0);
+    -webkit-mask: radial-gradient(circle 24px, transparent 98%, #000 100%);
+    mask: radial-gradient(circle 24px, transparent 98%, #000 100%);
+  }
+  #chapterFlash {
+    position: fixed; z-index: 4; left: 0; right: 0; top: 22%;
+    text-align: center; font-size: 32px; letter-spacing: .2em;
+    opacity: 0; transition: opacity .6s ease; pointer-events: none;
+  }
+  #chapterFlash.show { opacity: 1; }
+  .wlabel {
+    position: fixed; z-index: 3; transform: translate(-50%, -120%);
+    font-size: 13px; color: #f4eadc; letter-spacing: .12em;
+    text-shadow: 0 1px 3px #000; pointer-events: none; white-space: nowrap;
+  }
+  #start, #end, #teacher, #modal {
+    position: fixed; z-index: 6; inset: 0;
+  }
+  #start, #end, #modal {
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(6,7,10,.72);
+  }
+  #modal { overflow: auto; padding: 20px 0; }
+  #modal .card { max-height: calc(100vh - 40px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #start[hidden], #end[hidden], #modal[hidden], #teacher[hidden] { display: none !important; }
+  .card {
+    width: min(520px, calc(100% - 36px));
+    background: rgba(16,15,14,.92);
+    border: 1px solid rgba(232,220,203,.28);
+    padding: 28px 28px 22px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  }
+  .card h2 { margin: 0 0 8px; font-weight: 500; font-size: 28px; letter-spacing: .14em; }
+  .card p, .card li { line-height: 1.65; font-size: 15px; }
+  .card ol { margin: 10px 0 14px; padding-left: 1.2em; color: #eadfce; }
+  .hint { color: rgba(232,220,203,.72); font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  button, .choice {
+    font: inherit; color: #f3eadc; background: transparent;
+    border: 1px solid rgba(232,220,203,.4); padding: 8px 14px; cursor: pointer;
+    transition: background-color .16s ease, border-color .16s ease, transform .12s ease;
+  }
+  button:active, .choice:active { transform: translateY(1px); }
+  button:focus-visible, .choice:focus-visible {
+    outline: 2px solid #f0d7a2;
+    outline-offset: 2px;
+  }
+  button:hover, .choice:hover, .choice.on { background: rgba(243,234,220,.12); }
+  button.primary { background: #e8dccb; color: #1a1612; border-color: #e8dccb; }
+  input[type="text"] {
+    width: 100%; font: inherit; color: #f3eadc; background: transparent;
+    border: none; border-bottom: 1px solid rgba(232,220,203,.4);
+    padding: 8px 0; margin: 8px 0 12px; outline: none;
+  }
+  #end .card { width: min(640px, calc(100% - 36px)); max-height: calc(100% - 40px); overflow: auto; }
+  #end h2 { letter-spacing: .08em; }
+  #end .small { font-size: 13px; color: rgba(232,220,203,.78); }
+  #teacher {
+    display: flex; align-items: flex-start; justify-content: flex-end;
+    background: rgba(0,0,0,.25); pointer-events: none;
+  }
+  #teacher .card { pointer-events: auto; margin: 18px; max-height: calc(100% - 36px); overflow: auto; width: min(420px, calc(100% - 36px)); }
+  #teacher h2 { font-size: 18px; letter-spacing: .12em; }
+  #fail {
+    position: fixed; z-index: 8; left: 12px; bottom: 12px; right: 12px;
+    color: #ffd0d0; display: none; white-space: pre-wrap;
+  }
+  #keys { position: fixed; z-index: 3; left: 20px; bottom: 16px; font-size: 12px; color: rgba(232,220,203,.62); pointer-events: none; }
+  @media print {
+    canvas, #grain, #vignette, #hud, #bottom, #cross, #hold, #chapterFlash,
+    #start, #teacher, #modal, #keys, #carryChip, .wlabel { display: none !important; }
+    #end { display: block !important; position: static; background: white; color: black; }
+    #end .card { box-shadow: none; border: none; background: white; color: black; width: auto; }
+    #end button { display: none; }
+    #end .small, #end p, #end li, #end h2 { color: black; }
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="grain"></div>
+<div id="vignette"></div>
+<div id="cross"></div>
+<div id="hold"></div>
+<div id="chapterFlash"></div>
+<div id="hud">
+  <div>
+    <h1>沒有回音</h1>
+    <ol id="chapters">
+      <li>等一個回音</li>
+      <li>碰不到</li>
+      <li>說給不在的人</li>
+      <li>人就在旁邊</li>
+      <li>動作沒有被接住</li>
+    </ol>
+  </div>
+  <p id="goal"></p>
+</div>
+<div id="carryChip"></div>
+<div id="keys"></div>
+<div id="bottom">
+  <div id="caption"></div>
+  <div id="line"></div>
+  <div id="prompt"></div>
+</div>
+<div id="labels"></div>
+
+<div id="start">
+  <div class="card">
+    <h2>沒有回音</h2>
+    <p>你要把一句話交給一個不在的人。這一路有五種走不到的方式。畫面上的圖，是你還沒走錯地方的證據。</p>
+    <ol>
+      <li>等一個回音</li>
+      <li>碰不到</li>
+      <li>說給不在的人</li>
+      <li>人就在旁邊</li>
+      <li>動作沒有被接住</li>
+    </ol>
+    <p class="hint"></p>
+    <p class="hint" id="assetStatus">圖片載入中：0 / 24</p>
+    <div class="row" id="manualPickerRow" style="display:none;">
+      <button type="button" id="pickImages">選擇圖片資料夾</button>
+      <input type="file" id="pickImagesInput" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" webkitdirectory directory multiple hidden>
+    </div>
+    <div class="row"><button class="primary" id="begin" type="button">進入</button></div>
+  </div>
+</div>
+
+<div id="modal" hidden>
+  <div class="card">
+    <h2 id="modalTitle"></h2>
+    <p id="modalText"></p>
+    <div id="modalBody"></div>
+    <div class="row" id="modalActions"></div>
+  </div>
+</div>
+
+<div id="end" hidden>
+  <div class="card">
+    <h2>話還在，人仍然不在</h2>
+    <div id="endBody"></div>
+    <div class="row">
+      <button type="button" id="stay">留在這裡</button>
+      <button type="button" id="print">印下這張紀錄</button>
+      <button type="button" id="exportCsv">下載問卷 CSV</button>
+      <button type="button" class="primary" id="again">再走一次</button>
+    </div>
+  </div>
+</div>
+
+<div id="teacher" hidden>
+  <div class="card">
+    <h2>孤寂　五類</h2>
+    <p class="small">這五類是同一主題下最相近的分法。遊戲玩的是整段情境，圖只負責證明你站對地方。</p>
+    <p><b>等一個回音</b>　9、10、11、12<br>世界先在，沒有對等的人回答。超正方體、船上醒來、空椅子、自己重複的句子。</p>
+    <p><b>碰不到</b>　1–8<br>窗邊要站很久，活的才留得下來；陀螺還在轉，人已經轉身去找孩子。</p>
+    <p><b>說給不在的人</b>　23、24<br>見不到，所以把家和那句話做成一個帶得走的東西。</p>
+    <p><b>人就在旁邊</b>　17–22<br>守在木馬旁傳話的人回不來。找了一輩子的寶石，抽屜裡卻滿滿都是。</p>
+    <p><b>動作沒有被接住</b>　13–16<br>門、舞、那一跳、那一跪。動作需要兩個人，在場的只有一個。</p>
+    <div class="row"><button type="button" id="closeTeacher">關閉</button></div>
+  </div>
+</div>
+<div id="fail"></div>
+
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const failEl = document.getElementById('fail');
+  function fail(msg) {
+    failEl.style.display = 'block';
+    failEl.textContent = msg;
+  }
+
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
+  if (!gl) { fail('這個瀏覽器沒辦法顯示 3D。'); return; }
+
+  const vsSrc = [
+    'attribute vec3 aPos;',
+    'attribute vec3 aNor;',
+    'attribute vec2 aUv;',
+    'attribute vec3 aCol;',
+    'uniform mat4 uVP;',
+    'uniform mat4 uM;',
+    'varying vec3 vN;',
+    'varying vec2 vUv;',
+    'varying vec3 vCol;',
+    'varying vec3 vWorld;',
+    'void main(){',
+    '  vec4 w = uM * vec4(aPos, 1.0);',
+    '  vWorld = w.xyz;',
+    '  vN = mat3(uM) * aNor;',
+    '  vUv = aUv;',
+    '  vCol = aCol;',
+    '  gl_Position = uVP * w;',
+    '}'
+  ].join('\n');
+
+  const fsSrc = [
+    'precision mediump float;',
+    'varying vec3 vN;',
+    'varying vec2 vUv;',
+    'varying vec3 vCol;',
+    'varying vec3 vWorld;',
+    'uniform vec3 uTint;',
+    'uniform vec3 uFogColor;',
+    'uniform vec3 uCam;',
+    'uniform float uAmb;',
+    'uniform float uDiff;',
+    'uniform float uEmit;',
+    'uniform float uAlpha;',
+    'uniform float uFogK;',
+    'uniform float uFogNear;',
+    'uniform float uFogFar;',
+    'uniform sampler2D uTex;',
+    'void main(){',
+    '  vec4 tex = texture2D(uTex, vUv);',
+    '  if (tex.a < 0.08) discard;',
+    '  vec3 N = normalize(vN);',
+    '  float ndl = max(dot(N, normalize(vec3(0.28, 0.92, 0.18))), 0.0);',
+    '  vec3 albedo = tex.rgb * vCol * uTint;',
+    '  float hemi = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);',
+    '  vec3 V = normalize(uCam - vWorld);',
+    '  vec3 H = normalize(normalize(vec3(0.28, 0.92, 0.18)) + V);',
+    '  float spec = pow(max(dot(N, H), 0.0), 24.0);',
+    '  vec3 col = albedo * (uAmb + uDiff * ndl + hemi * 0.16) + vec3(spec) * (0.08 + uDiff * 0.22) + albedo * uEmit;',
+    '  float fogF = smoothstep(uFogNear, uFogFar, length(vWorld - uCam)) * uFogK;',
+    '  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.92));',
+    '  gl_FragColor = vec4(col, tex.a * uAlpha);',
+    '}'
+  ].join('\n');
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  let prog;
+  try {
+    prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+    gl.bindAttribLocation(prog, 0, 'aPos');
+    gl.bindAttribLocation(prog, 1, 'aNor');
+    gl.bindAttribLocation(prog, 2, 'aUv');
+    gl.bindAttribLocation(prog, 3, 'aCol');
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  } catch (err) {
+    fail(String(err.message || err));
+    return;
+  }
+  gl.useProgram(prog);
+
+  const loc = {
+    vp: gl.getUniformLocation(prog, 'uVP'),
+    m: gl.getUniformLocation(prog, 'uM'),
+    tint: gl.getUniformLocation(prog, 'uTint'),
+    fogColor: gl.getUniformLocation(prog, 'uFogColor'),
+    cam: gl.getUniformLocation(prog, 'uCam'),
+    amb: gl.getUniformLocation(prog, 'uAmb'),
+    diff: gl.getUniformLocation(prog, 'uDiff'),
+    emit: gl.getUniformLocation(prog, 'uEmit'),
+    alpha: gl.getUniformLocation(prog, 'uAlpha'),
+    fogK: gl.getUniformLocation(prog, 'uFogK'),
+    fogNear: gl.getUniformLocation(prog, 'uFogNear'),
+    fogFar: gl.getUniformLocation(prog, 'uFogFar'),
+    tex: gl.getUniformLocation(prog, 'uTex')
+  };
+
+  function Buf() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
+  Buf.prototype.v = function (x, y, z, nx, ny, nz, u, v, r, g, b) {
+    const id = this.p.length / 3;
+    this.p.push(x, y, z, nx, ny, nz, u, v, r, g, b);
+    return id;
+  };
+  Buf.prototype.quad = function (a, b, c, d) { this.i.push(a, b, c, a, c, d); };
+
+  function addBox(buf, x, y, z, w, h, d, col) {
+    const hx = w / 2, hy = h / 2, hz = d / 2;
+    const faces = [
+      [[1, 0, 0], [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]]],
+      [[-1, 0, 0], [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]],
+      [[0, 1, 0], [[-hx, hy, -hz], [hx, hy, -hz], [hx, hy, hz], [-hx, hy, hz]]],
+      [[0, -1, 0], [[-hx, -hy, hz], [hx, -hy, hz], [hx, -hy, -hz], [-hx, -hy, -hz]]],
+      [[0, 0, 1], [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]],
+      [[0, 0, -1], [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]]
+    ];
+    for (let f = 0; f < faces.length; f++) {
+      const n = faces[f][0], p = faces[f][1];
+      const base = buf.p.length / 11;
+      for (let i = 0; i < 4; i++) {
+        buf.v(x + p[i][0], y + p[i][1], z + p[i][2], n[0], n[1], n[2], (i === 1 || i === 2) ? 1 : 0, (i >= 2) ? 1 : 0, col[0], col[1], col[2]);
+      }
+      buf.quad(base, base + 1, base + 2, base + 3);
+    }
+  }
+
+  function toMesh(buf) {
+    const inter = new Float32Array(buf.p);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, inter, gl.STATIC_DRAW);
+    const ibo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(buf.i), gl.STATIC_DRAW);
+    return { vbo: vbo, ibo: ibo, count: buf.i.length };
+  }
+
+  function unitPlane() {
+    const b = new Buf();
+    const base = 0;
+    b.v(-0.5, -0.5, 0, 0, 0, 1, 0, 0, 1, 1, 1);
+    b.v(0.5, -0.5, 0, 0, 0, 1, 1, 0, 1, 1, 1);
+    b.v(0.5, 0.5, 0, 0, 0, 1, 1, 1, 1, 1, 1);
+    b.v(-0.5, 0.5, 0, 0, 0, 1, 0, 1, 1, 1, 1);
+    b.quad(base, base + 1, base + 2, base + 3);
+    return toMesh(b);
+  }
+  function unitHPlane() {
+    const b = new Buf();
+    b.v(0.5, 0, -0.5, 0, 1, 0, 0, 0, 1, 1, 1);
+    b.v(-0.5, 0, -0.5, 0, 1, 0, 1, 0, 1, 1, 1);
+    b.v(-0.5, 0, 0.5, 0, 1, 0, 1, 1, 1, 1, 1);
+    b.v(0.5, 0, 0.5, 0, 1, 0, 0, 1, 1, 1, 1);
+    b.quad(0, 1, 2, 3);
+    return toMesh(b);
+  }
+  function makeLathe(profile, seg, col) {
+    const b = new Buf();
+    const rings = [];
+    for (let p = 0; p < profile.length; p++) {
+      const r = Math.max(0.001, profile[p][0]);
+      const y = profile[p][1];
+      const ring = [];
+      for (let i = 0; i < seg; i++) {
+        const a = (i / seg) * Math.PI * 2;
+        const c0 = Math.cos(a), s0 = Math.sin(a);
+        ring.push(b.p.length / 11);
+        b.v(c0 * r, y, s0 * r, c0, 0, s0, i / seg, y, col[0], col[1], col[2]);
+      }
+      rings.push(ring);
+    }
+    for (let p = 0; p < rings.length - 1; p++) {
+      for (let i = 0; i < seg; i++) {
+        const i2 = (i + 1) % seg;
+        b.quad(rings[p][i], rings[p][i2], rings[p + 1][i2], rings[p + 1][i]);
+      }
+    }
+    return toMesh(b);
+  }
+  function makeCylinder(r, h, seg, col) {
+    const b = new Buf();
+    const y0 = -h / 2, y1 = h / 2;
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2;
+      const a1 = ((i + 1) / seg) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      const base = b.p.length / 11;
+      b.v(c0 * r, y0, s0 * r, c0, 0, s0, 0, 0, col[0], col[1], col[2]);
+      b.v(c1 * r, y0, s1 * r, c1, 0, s1, 1, 0, col[0], col[1], col[2]);
+      b.v(c1 * r, y1, s1 * r, c1, 0, s1, 1, 1, col[0], col[1], col[2]);
+      b.v(c0 * r, y1, s0 * r, c0, 0, s0, 0, 1, col[0], col[1], col[2]);
+      b.quad(base, base + 1, base + 2, base + 3);
+    }
+    function cap(y, ny) {
+      const c = b.p.length / 11;
+      b.v(0, y, 0, 0, ny, 0, 0.5, 0.5, col[0], col[1], col[2]);
+      for (let i = 0; i <= seg; i++) {
+        const a = (i / seg) * Math.PI * 2;
+        b.v(Math.cos(a) * r, y, Math.sin(a) * r, 0, ny, 0, 0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5, col[0], col[1], col[2]);
+      }
+      for (let i = 0; i < seg; i++) {
+        if (ny > 0) b.i.push(c, c + 1 + i, c + 2 + i);
+        else b.i.push(c, c + 2 + i, c + 1 + i);
+      }
+    }
+    cap(y1, 1);
+    cap(y0, -1);
+    return toMesh(b);
+  }
+
+  function canvasTex(draw, w, h) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    draw(g, w, h);
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  function solidTex(r, g, b, a) {
+    return canvasTex(function (ctx, w, h) {
+      ctx.fillStyle = 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+      ctx.fillRect(0, 0, w, h);
+    }, 4, 4);
+  }
+  const whiteTex = solidTex(255, 255, 255, 1);
+  const noiseTex = canvasTex(function (ctx, w, h) {
+    const img = ctx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const n = 228 + Math.random() * 27;
+      img.data[i * 4] = n; img.data[i * 4 + 1] = n; img.data[i * 4 + 2] = n; img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+  }, 128, 128);
+  const personTex = canvasTex(function (ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(w / 2, 46, 26, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(w / 2 - 28, 78, 56, 130);
+    ctx.fillRect(w / 2 - 46, 90, 22, 90);
+    ctx.fillRect(w / 2 + 24, 90, 22, 90);
+    ctx.fillRect(w / 2 - 24, 200, 18, 70);
+    ctx.fillRect(w / 2 + 6, 200, 18, 70);
+  }, 128, 280);
+  const cyclistTex = canvasTex(function (ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 8;
+    ctx.beginPath(); ctx.arc(70, 200, 48, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(230, 200, 48, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(70, 200); ctx.lineTo(150, 150); ctx.lineTo(230, 200); ctx.lineTo(160, 200); ctx.stroke();
+    ctx.beginPath(); ctx.arc(168, 78, 22, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(150, 100, 36, 70);
+  }, 300, 260);
+  const ringTex = canvasTex(function (ctx, w, h) {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(236,226,206,.95)';
+    ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.arc(w / 2, h / 2, 108, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#f3eadc';
+    ctx.font = '44px "Microsoft JhengHei", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('停在這裡', w / 2, h / 2);
+  }, 256, 256);
+  const glassTex = solidTex(190, 205, 214, 0.28);
+
+  function textTex(lines, opt) {
+    opt = opt || {};
+    return canvasTex(function (ctx, w, h) {
+      ctx.fillStyle = opt.bg || '#1c2430';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = opt.border || 'rgba(232,220,203,.45)';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(12, 12, w - 24, h - 24);
+      ctx.fillStyle = opt.fg || '#f3eadc';
+      ctx.font = opt.font || '52px "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let i = 0; i < lines.length; i++) {
+        ctx.fillText(lines[i], w / 2, h / 2 + (i - (lines.length - 1) / 2) * (opt.lh || 64));
+      }
+    }, opt.w || 512, opt.h || 256);
+  }
+
+  const smallDoorTex = canvasTex(function (ctx, w, h) {
+    ctx.fillStyle = '#3c362e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#d9cbb4';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(16, 16, w - 32, h - 32);
+  }, 128, 256);
+  const greatDoorTex = canvasTex(function (ctx, w, h) {
+    ctx.fillStyle = '#d2c2a6';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#f4ead8';
+    ctx.lineWidth = 18;
+    ctx.strokeRect(26, 26, w - 52, h - 52);
+    ctx.strokeStyle = '#8d7c64';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5, 40);
+    ctx.lineTo(w * 0.5, h - 40);
+    ctx.stroke();
+  }, 256, 512);
+  const sentenceA = textTex(['沒有人會回答'], { bg: '#18202b', border: 'rgba(210,205,190,.35)', font: '58px "Microsoft JhengHei", sans-serif' });
+  let sentenceB = textTex(['我還是留下了'], { bg: '#243044', border: '#f0e2c8', fg: '#fff6e8', font: '58px "Microsoft JhengHei", sans-serif' });
+
+  const imgTex = {};
+  const assetStatusEl = document.getElementById('assetStatus');
+  const manualPickerRow = document.getElementById('manualPickerRow');
+  const pickImagesBtn = document.getElementById('pickImages');
+  const pickImagesInput = document.getElementById('pickImagesInput');
+  const totalAssets = 24;
+  let loadedAssets = 0;
+  let failedAssets = 0;
+  let lastTriedPath = '';
+
+  function detectImageBase() {
+    const params = new URLSearchParams(location.search || '');
+    const fromQuery = params.get('imgBase') || '';
+    const fromGlobal = (typeof window.IMAGE_BASE_PATH === 'string') ? window.IMAGE_BASE_PATH : '';
+    let raw = (fromQuery || fromGlobal || '').trim();
+    if (!raw) return '';
+    raw = raw.replace(/\\/g, '/');
+    if (/^[A-Za-z]:\//.test(raw)) raw = 'file:///' + raw;
+    if (!/^([a-z]+:\/\/|\.\/|\.\.\/|\/)/i.test(raw)) raw = './' + raw;
+    if (!/\/$/.test(raw)) raw += '/';
+    return raw;
+  }
+
+  const imageBase = detectImageBase();
+
+  function updateAssetStatus() {
+    if (!assetStatusEl) return;
+    const done = loadedAssets + failedAssets;
+    const baseNote = imageBase ? ('（路徑：' + imageBase + '）') : '（路徑：自動）';
+    if (done < totalAssets) {
+      assetStatusEl.textContent = '圖片載入中：' + done + ' / ' + totalAssets + ' ' + baseNote;
+      if (manualPickerRow) manualPickerRow.style.display = 'none';
+      return;
+    }
+    if (failedAssets > 0) {
+      assetStatusEl.textContent = '圖片載入完成：' + loadedAssets + ' / ' + totalAssets + '（' + failedAssets + ' 張未找到） ' + baseNote;
+      if (lastTriedPath) assetStatusEl.textContent += '。最後嘗試：' + lastTriedPath;
+      if (loadedAssets === 0) {
+        assetStatusEl.textContent += '。可能是目前預覽器不允許本機圖片給 WebGL，請改用瀏覽器直接開啟，或用本機伺服器（http://localhost）開啟。';
+      }
+      if (manualPickerRow) manualPickerRow.style.display = 'flex';
+      return;
+    }
+    assetStatusEl.textContent = '圖片載入完成：' + totalAssets + ' / ' + totalAssets + ' ' + baseNote;
+    if (manualPickerRow) manualPickerRow.style.display = 'none';
+  }
+
+  function uploadTexture(source) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+
+  function maybeBuildCityTexture(im) {
+    if (!im || !im.width) return;
+    try {
+      const c = document.createElement('canvas');
+      const sy = Math.floor(im.height * 0.16);
+      const sw = im.width;
+      const sh = Math.floor(im.height * 0.5);
+      c.width = 512;
+      c.height = Math.max(2, Math.round(512 * sh / sw));
+      c.getContext('2d').drawImage(im, 0, sy, sw, sh, 0, 0, c.width, c.height);
+      imgTex.city = uploadTexture(c);
+    } catch (e) {
+      imgTex.city = imgTex[8] || imgTex.city;
+    }
+  }
+
+  function findImageIndex(fileName) {
+    const m = String(fileName || '').match(/^0?([1-9]|1\d|2[0-4])\.(jpg|jpeg|png|webp)$/i);
+    return m ? Number(m[1]) : 0;
+  }
+
+  function loadFromPickedFiles(fileList) {
+    const files = Array.prototype.slice.call(fileList || []);
+    const picked = {};
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const idx = findImageIndex(f.name);
+      if (idx && !picked[idx]) picked[idx] = f;
+    }
+    const targets = [];
+    for (let n = 1; n <= 24; n++) if (picked[n]) targets.push(n);
+    if (!targets.length) {
+      if (assetStatusEl) assetStatusEl.textContent = '找不到 1~24 的圖片檔名（例如 1.jpg 或 01.png）。';
+      return;
+    }
+    let done = 0;
+    if (assetStatusEl) assetStatusEl.textContent = '手動載入中：0 / ' + targets.length;
+
+    function finalizeOne() {
+      done += 1;
+      if (assetStatusEl) assetStatusEl.textContent = '手動載入中：' + done + ' / ' + targets.length;
+      if (done < targets.length) return;
+      loadedAssets = 0;
+      failedAssets = 0;
+      for (let n = 1; n <= 24; n++) {
+        if (imgTex[n]) loadedAssets += 1;
+        else failedAssets += 1;
+      }
+      updateAssetStatus();
+      if (!imgTex.city && imgTex[8]) imgTex.city = imgTex[8];
+      if (loadedAssets > 0 && manualPickerRow) manualPickerRow.style.display = 'none';
+    }
+
+    targets.forEach(function (n) {
+      const file = picked[n];
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = function () {
+        try {
+          imgTex[n] = uploadTexture(im);
+          bakeCrops(n, im);
+          if (n === 8) maybeBuildCityTexture(im);
+        } catch (e) {}
+        URL.revokeObjectURL(url);
+        finalizeOne();
+      };
+      im.onerror = function () {
+        URL.revokeObjectURL(url);
+        finalizeOne();
+      };
+      im.src = url;
+    });
+  }
+
+  if (pickImagesBtn && pickImagesInput) {
+    pickImagesBtn.addEventListener('click', function () {
+      pickImagesInput.click();
+    });
+    pickImagesInput.addEventListener('change', function () {
+      loadFromPickedFiles(pickImagesInput.files);
+      pickImagesInput.value = '';
+    });
+  }
+  const crops = [];
+  function crop(n, rx, ry, rw, rh, opt) {
+    opt = opt || {};
+    const c = { n: n, rx: rx, ry: ry, rw: rw, rh: rh, w: opt.w || 512, h: opt.h || 512, mirror: opt.mirror || false, t: null };
+    crops.push(c);
+    return c;
+  }
+  function bakeCrops(num, im) {
+    for (let i = 0; i < crops.length; i++) {
+      const c = crops[i];
+      if (c.n !== num || c.t) continue;
+      const cv = document.createElement('canvas');
+      cv.width = c.w; cv.height = c.h;
+      const g = cv.getContext('2d');
+      const sx = c.rx * im.width, sy = c.ry * im.height, sw = c.rw * im.width, sh = c.rh * im.height;
+      if (c.mirror) {
+        const onlyX = c.mirror === 'x';
+        const hw = c.w / 2, hh = onlyX ? c.h : c.h / 2;
+        for (let q = 0; q < (onlyX ? 2 : 4); q++) {
+          const fx = q % 2 === 1, fy = q >= 2;
+          g.save();
+          g.translate(fx ? c.w : 0, fy ? c.h : 0);
+          g.scale(fx ? -1 : 1, fy ? -1 : 1);
+          g.drawImage(im, sx, sy, sw, sh, 0, 0, hw, hh);
+          g.restore();
+        }
+      } else {
+        g.drawImage(im, sx, sy, sw, sh, 0, 0, c.w, c.h);
+      }
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      c.t = t;
+    }
+  }
+  function buildImageCandidates(num) {
+    const s = num < 10 ? '0' + num : String(num);
+    const dirs = ['', './', 'images/', './images/', 'Images/', './Images/'];
+    const names = [String(num), s];
+    const exts = ['jpg', 'JPG', 'jpeg', 'JPEG', 'png', 'PNG', 'webp', 'WEBP'];
+    const bases = imageBase ? [imageBase, ''] : [''];
+    const out = [];
+    for (let b = 0; b < bases.length; b++) {
+      for (let d = 0; d < dirs.length; d++) {
+        for (let n = 0; n < names.length; n++) {
+          for (let e = 0; e < exts.length; e++) {
+            out.push(bases[b] + dirs[d] + names[n] + '.' + exts[e]);
+          }
+        }
+      }
+    }
+    return Array.from(new Set(out));
+  }
+  for (let n = 1; n <= 24; n++) {
+    (function (num) {
+      const candidates = buildImageCandidates(num);
+      let ci = 0;
+      const im = new Image();
+      im.onload = function () {
+        try {
+          imgTex[num] = uploadTexture(im);
+          loadedAssets += 1;
+          updateAssetStatus();
+        } catch (e) {
+          failedAssets += 1;
+          updateAssetStatus();
+          return;
+        }
+        try { bakeCrops(num, im); } catch (e) {}
+        if (num === 8) maybeBuildCityTexture(im);
+      };
+      im.onerror = function () {
+        ci += 1;
+        if (ci < candidates.length) {
+          lastTriedPath = candidates[ci];
+          im.src = encodeURI(candidates[ci]);
+          return;
+        }
+        failedAssets += 1;
+        updateAssetStatus();
+      };
+      lastTriedPath = candidates[ci];
+      im.src = encodeURI(candidates[ci]);
+    })(n);
+  }
+
+  const R = [
+    { x0: -7, x1: 7, z0: 0, z1: 24, h: 4.8, wall: [.07, .08, .09], floor: [.05, .06, .05], ceil: [.04, .05, .07], fog: [.16, .18, .17], near: 8, far: 32 },
+    { x0: -6, x1: 6, z0: 24, z1: 50, h: 4.5, wall: [.08, .08, .08], floor: [.06, .06, .06], ceil: [.07, .07, .07], fog: [.15, .15, .14], near: 6, far: 28 },
+    { x0: -4.6, x1: 4.6, z0: 50, z1: 65, h: 3.4, wall: [.05, .04, .03], floor: [.04, .03, .02], ceil: [.03, .02, .02], fog: [.08, .05, .03], near: 4, far: 20 },
+    { x0: -10, x1: 10, z0: 65, z1: 94, h: 5.6, wall: [.10, .06, .05], floor: [.08, .05, .04], ceil: [.05, .04, .06], fog: [.28, .14, .10], near: 8, far: 36 },
+    { x0: -14, x1: 14, z0: 94, z1: 122, h: 12.5, wall: [.05, .03, .04], floor: [.04, .03, .03], ceil: [.06, .03, .03], fog: [.10, .04, .04], near: 10, far: 70 }
+  ];
+
+  const arch = new Buf();
+  const lights = new Buf();
+  const blocks = [];
+  function block(x, z, w, d, door) {
+    blocks.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, door: door || null });
+  }
+  function wallZ(z, x0, x1, h, gap, col, thick) {
+    thick = thick || 0.36;
+    const leftW = (-gap) - x0;
+    const rightW = x1 - gap;
+    if (leftW > 0.05) addBox(arch, (x0 + -gap) / 2, h / 2, z, leftW, h, thick, col);
+    if (rightW > 0.05) addBox(arch, (gap + x1) / 2, h / 2, z, rightW, h, thick, col);
+    if (gap > 0.2 && h > 2.75) addBox(arch, 0, (2.75 + h) / 2, z, gap * 2, h - 2.75, thick, col);
+    if (leftW > 0.05) block((x0 + -gap) / 2, z, leftW, thick);
+    if (rightW > 0.05) block((gap + x1) / 2, z, rightW, thick);
+  }
+  function wallX(x, z0, z1, h, col, holes, thick) {
+    thick = thick || 0.36;
+    let segs = [[z0, z1]];
+    holes = holes || [];
+    for (let hi = 0; hi < holes.length; hi++) {
+      const hole = holes[hi];
+      const next = [];
+      for (let s = 0; s < segs.length; s++) {
+        const a = segs[s][0], b = segs[s][1];
+        if (hole[1] <= a || hole[0] >= b) { next.push([a, b]); continue; }
+        if (hole[0] > a) next.push([a, hole[0]]);
+        if (hole[1] < b) next.push([hole[1], b]);
+      }
+      segs = next;
+    }
+    for (let s = 0; s < segs.length; s++) {
+      const a = segs[s][0], b = segs[s][1];
+      if (b - a < 0.08) continue;
+      addBox(arch, x, h / 2, (a + b) / 2, thick, h, b - a, col);
+    }
+  }
+
+  addBox(arch, 0, -0.28, 61, 30, 0.5, 130, [.05, .05, .06]);
+  for (let ri = 0; ri < R.length; ri++) {
+    const r = R[ri];
+    addBox(arch, (r.x0 + r.x1) / 2, 0.02, (r.z0 + r.z1) / 2, r.x1 - r.x0 - 0.2, 0.04, r.z1 - r.z0 - 0.08, r.floor);
+    addBox(arch, (r.x0 + r.x1) / 2, r.h, (r.z0 + r.z1) / 2, r.x1 - r.x0, 0.18, r.z1 - r.z0, r.ceil);
+    const pathCol = [r.floor[0] + 0.05, r.floor[1] + 0.045, r.floor[2] + 0.03];
+    addBox(arch, 0, 0.045, (r.z0 + r.z1) / 2, 1.2, 0.02, Math.max(1, r.z1 - r.z0 - 2.2), pathCol);
+    wallX(r.x0, r.z0, r.z1, r.h, r.wall, ri === 0 ? [[6.6, 11.9]] : (ri === 1 ? [[25.8, 28.4], [35.0, 38.7]] : []));
+    wallX(r.x1, r.z0, r.z1, r.h, r.wall, ri === 1 ? [[29, 39]] : []);
+    if (ri === 0) wallZ(r.z0, r.x0, r.x1, r.h, 0, r.wall);
+    const gap = ri === 4 ? 0 : 1.45;
+    if (ri < 4) wallZ(r.z1, r.x0, r.x1, r.h, gap, r.wall);
+    else wallZ(r.z1, r.x0, r.x1, r.h, 0, r.wall);
+  }
+
+  function chair(x, z, col) {
+    addBox(arch, x, 0.46, z, 0.52, 0.08, 0.52, col);
+    addBox(arch, x, 0.86, z - 0.22, 0.52, 0.72, 0.08, col);
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(function (p) {
+      addBox(arch, x + p[0] * 0.2, 0.22, z + p[1] * 0.2, 0.06, 0.44, 0.06, col);
+    });
+    block(x, z, 0.55, 0.55);
+  }
+  chair(0, 8.2, [.4, .27, .2]);
+
+  addBox(arch, 5.15, 0.55, 6.2, 1.5, 0.7, 2.4, [.18, .20, .24]);
+  addBox(arch, 5.15, 1.15, 5.15, 1.5, 0.5, 0.12, [.12, .14, .18]);
+  block(5.15, 6.2, 1.5, 2.4);
+
+  addBox(lights, 0, 4.55, 10, 1.1, 0.08, 0.4, [1, .95, .82]);
+  block(0, 17.7, 8.6, 0.4);
+
+  const wood = [.34, .26, .18];
+  addBox(arch, -4.15, 0.55, 30.5, 0.18, 1.1, 0.18, wood);
+  addBox(arch, 0, 0.96, 30.5, 0.62, 0.035, 0.62, [.94, .94, .92]);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (p) {
+    addBox(arch, p[0] * 0.24, 0.47, 30.5 + p[1] * 0.24, 0.04, 0.94, 0.04, [.72, .7, .66]);
+  });
+  block(-4.15, 30.5, 0.4, 0.4);
+  block(0, 30.5, 0.34, 0.34);
+
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI;
+    addBox(arch, 3.3 + Math.cos(a) * 0.7, 0.12 + i * 0.16, 33 + Math.sin(a) * 0.55, 0.7, 0.1, 0.32, [.62, .60, .56]);
+  }
+  block(3.5, 33, 1.8, 1.6);
+
+  addBox(arch, -3.15, 2.6, 38, 0.04, 1.8, 0.04, [.7, .7, .72]);
+  addBox(arch, -2.35, 2.6, 38, 0.04, 1.8, 0.04, [.7, .7, .72]);
+  addBox(arch, -2.75, 1.72, 38, 0.9, 0.06, 0.18, [.75, .74, .7]);
+
+  addBox(arch, 8.2, 0.02, 34, 4.2, 0.08, 14, [.18, .18, .17]);
+  addBox(arch, -8.6, 2.2, 36.9, 1.4, 2.6, 3.2, [.1, .16, .2]);
+  for (let i = 0; i < 4; i++) addBox(arch, 9.4, 1.5 + (i % 2), 30 + i * 2.1, 1.2, 2.4, 1.2, [.22, .22, .2]);
+
+  addBox(lights, -1.5, 4.25, 32, 0.7, 0.06, 0.28, [.8, .86, .92]);
+  addBox(lights, 1.2, 4.25, 44, 0.7, 0.06, 0.28, [.8, .86, .92]);
+
+  addBox(arch, 0, 0.78, 57.2, 1.4, 0.1, 0.7, [.45, .32, .22]);
+  addBox(arch, -0.55, 0.4, 57.2, 0.08, 0.8, 0.08, [.35, .24, .16]);
+  addBox(arch, 0.55, 0.4, 57.2, 0.08, 0.8, 0.08, [.35, .24, .16]);
+  block(0, 57.2, 1.4, 0.7);
+  addBox(lights, 0, 3.15, 57, 0.9, 0.07, 0.4, [1, .78, .5]);
+
+  const dancerX = -4.6, dancerZ = 70.3;
+  addBox(lights, dancerX, 5.2, dancerZ, 0.9, 0.08, 0.9, [1, .72, .38]);
+  addBox(arch, dancerX - 0.8, 0.12, dancerZ + 0.6, 0.7, 0.18, 0.4, [.08, .1, .09]);
+  addBox(arch, dancerX + 0.7, 0.1, dancerZ - 0.4, 0.55, 0.16, 0.7, [.08, .1, .09]);
+  addBox(arch, dancerX + 0.1, 0.1, dancerZ + 1, 0.9, 0.14, 0.35, [.08, .1, .09]);
+
+  addBox(arch, 6.4, 1.55, 75.1, 0.32, 3.1, 0.32, wood);
+  addBox(arch, 6.4, 1.55, 78.9, 0.32, 3.1, 0.32, wood);
+  block(8.5, 77, 1.2, 4.4);
+  block(6.4, 75.1, 0.5, 0.5);
+  block(6.4, 78.9, 0.5, 0.5);
+
+  addBox(arch, 7.3, 1.05, 86, 1.6, 1.9, 0.55, [.18, .22, .2]);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 3; j++) {
+      const hot = i === 2 && j === 1;
+      addBox(arch, 6.45, 0.45 + j * 0.55, 84.85 + i * 0.4, 0.06, 0.22, 0.16, hot ? [.25, .7, .4] : [.08, .16, .12]);
+    }
+  }
+  block(7.3, 86, 1.6, 0.7);
+
+  addBox(arch, -5, 0.72, 90.6, 1.5, 0.08, 0.8, [.36, .32, .26]);
+  addBox(arch, -5, 0.36, 90.6, 0.1, 0.7, 0.1, [.28, .24, .2]);
+  chair(-5, 91.35, [.3, .34, .3]);
+  chair(-5, 89.7, [.3, .34, .3]);
+
+  for (let i = 0; i < 5; i++) {
+    addBox(arch, 6 + (i % 2) * 1.4, 6 + i * 0.7, 88, 2.2, 0.5, 1.6, [.05, .06, .09]);
+  }
+  addBox(lights, 4.2, 5.3, 84, 0.5, 0.08, 0.5, [.25, .3, .45]);
+
+  [[-8, 100], [8, 100], [-8, 114], [8, 114]].forEach(function (p) {
+    addBox(arch, p[0], 6.2, p[1], 0.7, 12.4, 0.7, [.14, .13, .2]);
+    block(p[0], p[1], 0.8, 0.8);
+  });
+  addBox(arch, 0, 0.55, 114, 0.7, 1.1, 0.7, [.46, .42, .36]);
+  addBox(arch, 0, 1.12, 114, 0.95, 0.08, 0.95, [.58, .52, .44]);
+  block(0, 114, 0.85, 0.85);
+  addBox(arch, 0, 10.6, 107, 12.2, 1.9, 0.4, [.28, .26, .34]);
+  block(-10, 107, 8, 0.5);
+  block(10, 107, 8, 0.5);
+
+  addBox(lights, 0, 11.8, 99, 1.2, 0.08, 0.4, [.7, .68, .6]);
+
+  const bronze = [.45, .34, .16], goldC = [.78, .62, .30], slate = [.20, .22, .26];
+  const pewter = [.62, .60, .56], redBed = [.62, .12, .1];
+  const tz = 9.15, ty = 2.15;
+  addBox(arch, -8.05, 0.04, tz, 3.3, 0.06, 3.5, [.12, .1, .08]);
+  for (let k = 0; k < 8; k++) {
+    const x = -6.55 - k * 0.38;
+    const hz = 1.62 - k * 0.12;
+    const hy = 1.42 - k * 0.1;
+    const col = k % 3 === 0 ? goldC : (k % 3 === 1 ? bronze : slate);
+    const t = 0.045;
+    addBox(arch, x, ty - hy, tz, t, t, hz * 2, col);
+    addBox(arch, x, ty + hy, tz, t, t, hz * 2, col);
+    addBox(arch, x, ty, tz - hz, t, hy * 2, t, col);
+    addBox(arch, x, ty, tz + hz, t, hy * 2, t, col);
+  }
+  for (let s = 0; s < 11; s++) {
+    const u = -1 + (s / 10) * 2;
+    const col = s % 2 ? goldC : slate;
+    addBox(arch, -7.85, ty + u * 1.15, tz - 1.28, 2.7, 0.02, 0.02, col);
+    addBox(arch, -7.85, ty + u * 0.85, tz + 1.28, 2.7, 0.02, 0.02, s % 2 ? bronze : [.32, .3, .28]);
+  }
+  addBox(lights, -7.7, ty + 0.35, tz, 2.5, 0.012, 0.012, [.55, .9, 1]);
+  addBox(lights, -8.15, ty - 0.15, tz + 0.15, 1.6, 0.012, 0.012, [.7, .85, .95]);
+  addBox(arch, -8.55, ty - 0.15, tz, 0.1, 0.28, 0.08, [.12, .13, .15]);
+  addBox(arch, -8.55, ty + 0.08, tz, 0.08, 0.1, 0.08, [.2, .2, .22]);
+  addBox(arch, -5.95, 1.55, 26.15, 0.1, 1.7, 0.08, pewter);
+  addBox(arch, -5.95, 1.55, 28.15, 0.1, 1.7, 0.08, pewter);
+  addBox(arch, -5.95, 2.42, 27.15, 0.1, 0.08, 2.15, pewter);
+  addBox(arch, -5.95, 0.72, 27.15, 0.12, 0.1, 2.15, pewter);
+  for (let i = 0; i < 5; i++) {
+    addBox(arch, -7.25, 0.35 + (i % 3) * 0.18, 25.9 + i * 0.5, 1.15, 0.55 + (i % 3) * 0.4, 0.48, [.42, .40, .38]);
+  }
+  addBox(arch, -5.78, 2.05, 35.02, 0.12, 1.85, 0.1, [.18, .12, .08]);
+  addBox(arch, -5.78, 2.05, 38.68, 0.12, 1.85, 0.1, [.18, .12, .08]);
+  addBox(arch, -5.78, 3.9, 36.85, 0.12, 0.1, 3.75, [.18, .12, .08]);
+  addBox(arch, -5.78, 0.28, 36.85, 0.16, 0.16, 3.75, [.14, .1, .08]);
+  addBox(arch, -4.85, 0.32, 36.7, 1.35, 0.18, 1.9, [.22, .16, .12]);
+  addBox(arch, -4.85, 0.48, 36.85, 1.2, 0.14, 1.15, [.82, .78, .7]);
+  addBox(arch, -4.85, 0.58, 36.45, 1.22, 0.16, 1.35, redBed);
+  addBox(arch, -4.7, 0.68, 36.2, 0.7, 0.1, 0.55, [.78, .16, .12]);
+  addBox(arch, -4.95, 0.66, 37.15, 0.7, 0.1, 0.4, [.86, .82, .74]);
+  addBox(arch, -4.6, 0.7, 37.2, 0.32, 0.07, 0.24, redBed);
+  addBox(arch, -4.85, 0.62, 37.6, 1.35, 0.38, 0.08, [.16, .11, .08]);
+  addBox(arch, -5.45, 2.15, 35.2, 0.05, 0.4, 0.4, [.92, .9, .82]);
+  block(-4.85, 36.7, 1.35, 1.9);
+  for (let i = 0; i < 5; i++) addBox(arch, -5.55, 3.35, 35.3 + i * 0.7, 0.03, 0.03, 0.85, i % 2 ? [.55, .28, .12] : [.2, .14, .1]);
+  for (let i = 0; i < 4; i++) addBox(lights, -5.62, 1.15 + (i % 2) * 1.3, 35.5 + i * 0.8, 0.04, 0.16, 0.1, i % 2 ? [.95, .35, .2] : [.3, .85, .8]);
+  [[-7.4, 70.6], [-6.6, 71.5], [-5.5, 70.2], [-7.8, 72.2]].forEach(function (p, i) {
+    addBox(arch, p[0], 0.16, p[1], 0.18, 0.18, 0.18, i % 2 ? [.95, .88, .6] : [.94, .92, .86]);
+  });
+  addBox(arch, -7.6, 1.55, 70.4, 0.06, 1.5, 0.06, [.1, .08, .08]);
+  addBox(arch, -7.6, 2.3, 70.4, 0.26, 0.32, 0.06, [.08, .07, .07]);
+  addBox(arch, 5.95, 0.92, 85.55, 1.45, 0.1, 0.82, [.9, .9, .88]);
+  addBox(arch, 5.95, 0.98, 85.18, 1.45, 0.08, 0.06, [.82, .82, .8]);
+  addBox(arch, 5.95, 0.98, 85.92, 1.45, 0.08, 0.06, [.82, .82, .8]);
+  [[.1, .78, .28], [.78, .08, .1], [1, .42, .06], [.12, .62, .36], [.85, .14, .12], [.95, .62, .16], [.05, .42, .26], [.82, .26, .05], [.18, .82, .4], [.65, .06, .08], [.9, .5, .1], [.1, .55, .5]].forEach(function (c, i) {
+    const big = i === 2;
+    addBox(arch, 5.42 + (i % 6) * 0.2, big ? 1.14 : 1.05, 85.32 + Math.floor(i / 6) * 0.32, big ? 0.18 : 0.1, big ? 0.14 : 0.07, big ? 0.14 : 0.08, c);
+  });
+  for (let i = 0; i < 6; i++) {
+    addBox(lights, -6.4 + (i % 3) * 0.7, 1.15 + (i % 3) * 0.55, 81.1 + (i % 4) * 0.35, 0.08, 0.4, 0.55, i % 2 ? [.62, .18, .9] : [.32, .12, .7]);
+  }
+  addBox(arch, -11.2, 0.28, 99.2, 1.6, 0.12, 0.55, [.45, .44, .46]);
+  addBox(arch, -11.2, 0.48, 99.55, 1.6, 0.12, 0.55, [.5, .49, .5]);
+  addBox(arch, -11.2, 0.68, 99.9, 1.6, 0.12, 0.55, [.55, .52, .5]);
+  addBox(lights, -10.2, 1.4, 99.4, 0.2, 0.5, 0.08, [.95, .45, .12]);
+  addBox(arch, -0.38, 0.98, 57.15, 0.1, 0.22, 0.08, [.55, .36, .16]);
+  addBox(arch, -0.38, 1.16, 57.15, 0.08, 0.1, 0.08, [.62, .42, .2]);
+
+  let maxIndex = 0;
+  for (let ki = 0; ki < arch.i.length; ki++) if (arch.i[ki] > maxIndex) maxIndex = arch.i[ki];
+  if (maxIndex > 65534) fail('場景模型超過上限');
+  const archMesh = toMesh(arch);
+  const lightMesh = toMesh(lights);
+  const plane = unitPlane();
+  const hplane = unitHPlane();
+  const doorBox = (function () {
+    const b = new Buf();
+    addBox(b, 0, 0, 0, 1, 1, 1, [1, 1, 1]);
+    return toMesh(b);
+  })();
+  const totemMesh = makeLathe([
+    [0.012, 0], [0.05, 0.018], [0.16, 0.04], [0.2, 0.055], [0.16, 0.072],
+    [0.045, 0.1], [0.026, 0.18], [0.024, 0.4], [0.048, 0.44], [0.016, 0.5]
+  ], 20, [1, 1, 1]);
+  const tokenMesh = makeCylinder(0.16, 0.045, 18, [1, 1, 1]);
+
+  const IMAGES = [
+    { n: 9, x: -6.52, y: 1.6, z: 7.2, ry: Math.PI / 2, w: 1.15, h: 0.82, cap: '9　位子留好了，人沒有來。' },
+    { n: 10, x: -6.52, y: 1.55, z: 14.15, ry: Math.PI / 2, w: 1.05, h: 0.78, cap: '10　你在她每一個時刻裡，人還是不在同一個時間。' },
+    { n: 11, x: 6.52, y: 1.6, z: 8.6, ry: -Math.PI / 2, w: 1.2, h: 0.86, cap: '11　你不記得自己怎麼上路。船上沒有第二個人。' },
+    { n: 12, x: 6.52, y: 1.6, z: 16.4, ry: -Math.PI / 2, w: 1.15, h: 0.82, cap: '12　同一句話，自己對自己重複。' },
+    { n: 1, x: -5.62, y: 1.45, z: 27.0, ry: Math.PI / 2, w: 1.05, h: 0.78, cap: '1　他站在自己的窗邊，曝光超過八小時。會動的都沒留下。' },
+    { n: 6, x: -5.62, y: 1.55, z: 32.4, ry: Math.PI / 2, w: 1.05, h: 0.78, cap: '6　這條路不會遇見人。' },
+    { n: 8, x: -5.62, y: 1.45, z: 36.8, ry: Math.PI / 2, w: 0.95, h: 1.35, cap: '8　床只有一張。城市在玻璃外面。' },
+    { n: 2, x: -5.62, y: 1.35, z: 42.6, ry: Math.PI / 2, w: 0.9, h: 1.05, cap: '2　仗要結束了。下面的地方不會再回答。' },
+    { n: 3, x: -5.62, y: 1.55, z: 47.2, ry: Math.PI / 2, w: 1.05, h: 0.78, cap: '3　人懸在同一組繩上。' },
+    { n: 4, x: 5.62, y: 1.55, z: 27.2, ry: -Math.PI / 2, w: 1.05, h: 0.78, cap: '4　他轉它來確認現實，卻轉向孩子走去。陀螺還在轉。' },
+    { n: 5, x: 5.62, y: 1.55, z: 43.5, ry: -Math.PI / 2, w: 1.05, h: 0.78, cap: '5　所有線都彎進沒有人的地方。' },
+    { n: 7, x: 5.62, y: 1.55, z: 34.5, ry: -Math.PI / 2, w: 1.05, h: 0.78, cap: '7　他在另一側過去了。你在這邊。' },
+    { n: 23, x: -4.22, y: 1.55, z: 56.2, ry: Math.PI / 2, w: 1.35, h: 1.05, cap: '23　家被做成握得住的東西。' },
+    { n: 24, x: 4.22, y: 1.55, z: 56.2, ry: -Math.PI / 2, w: 1.35, h: 1.05, cap: '24　說給不會在你生前回答的人。' },
+    { n: 17, x: -9.62, y: 2.4, z: 70, ry: Math.PI / 2, w: 1.35, h: 0.78, cap: '17　場子還開著。人已經在地上。' },
+    { n: 18, x: 9.62, y: 2.4, z: 73, ry: -Math.PI / 2, w: 1.4, h: 0.88, cap: '18　馬是送出去的禮物。守在旁邊傳話的人，不會回來。' },
+    { n: 19, x: -9.62, y: 2.4, z: 80.5, ry: Math.PI / 2, w: 1.25, h: 0.9, cap: '19　你們走在一起。原來的世界叫不到。' },
+    { n: 20, x: 9.62, y: 2.4, z: 83, ry: -Math.PI / 2, w: 1.2, h: 0.88, cap: '20　他找了一輩子的時間寶石。抽屜裡滿是無限寶石。' },
+    { n: 22, x: -9.62, y: 2.4, z: 89.5, ry: Math.PI / 2, w: 1.2, h: 0.88, cap: '22　對面坐著的，是你。' },
+    { n: 21, x: 9.62, y: 2.4, z: 90.5, ry: -Math.PI / 2, w: 1.45, h: 1.05, cap: '21　人還在，已經不是那個人。' },
+    { n: 13, x: -12.4, y: 3.2, z: 96.4, ry: Math.PI / 2, w: 2.3, h: 1.55, cap: '13　門會開。回來的不是那個人。' },
+    { n: 14, x: -12.4, y: 3.2, z: 107.5, ry: Math.PI / 2, w: 2.3, h: 1.55, cap: '14　他要的是被愛。來的是一群不認識他的人。' },
+    { n: 15, x: 12.4, y: 3.2, z: 106.2, ry: -Math.PI / 2, w: 2.3, h: 1.55, cap: '15　沒有第二個跟她一樣的。' },
+    { n: 16, x: 12.4, y: 3.2, z: 118.2, ry: -Math.PI / 2, w: 2.3, h: 1.55, cap: '16　要帶回去的人，已經不在。' }
+  ];
+
+  const props = [];
+  function addProp(o) { props.push(o); return o; }
+
+  const ASPECT = { 1: 1.38, 2: 0.84, 3: 0.8, 4: 0.72, 5: 0.76, 6: 1.42, 7: 1.49, 8: 0.56, 9: 0.57, 10: 0.56, 11: 0.56, 12: 0.56, 13: 0.62, 14: 0.6, 15: 1.78, 16: 1.78, 17: 1.75, 18: 1.6, 19: 1.68, 20: 1.78, 21: 1.33, 22: 1, 23: 0.94, 24: 0.8 };
+  IMAGES.forEach(function (im) {
+    const nx = Math.sin(im.ry), nz = Math.cos(im.ry);
+    const a = ASPECT[im.n] || 1;
+    const h = im.z > 94 ? (a > 1.3 ? 3.5 : 4.2) : 2.45;
+    const w = h * a;
+    const x = im.x + nx * 0.55, z = im.z + nz * 0.55;
+    const frameBack = 0.16;
+    addProp({
+      mesh: plane, getTex: function () { return imgTex[im.n] || whiteTex; },
+      x: x, y: Math.max(h * 0.5 + 0.15, im.y), z: z, ry: im.ry, sx: w, sy: h, sz: 1,
+      amb: 0.76, diff: 0.52, emit: 0.06, alpha: 1, fogK: 0.08, tint: [1, 1, 1], cap: im.cap
+    });
+    addProp({
+      mesh: doorBox, getTex: function () { return whiteTex; },
+      x: x - nx * frameBack, y: Math.max(h * 0.5 + 0.15, im.y), z: z - nz * frameBack, ry: im.ry,
+      sx: w + 0.26, sy: h + 0.26, sz: 0.12,
+      amb: 0.35, diff: 0.62, emit: 0.02, alpha: 1, fogK: 0.12, tint: [.14, .13, .12]
+    });
+  });
+
+  const sentencePanels = [];
+  [-3.5, -1.15, 1.2, 3.45].forEach(function (x, idx) {
+    const special = idx === 2;
+    const p = addProp({
+      mesh: plane,
+      getTex: function () { return (special && flags.word) ? sentenceB : sentenceA; },
+      x: x, y: 1.72, z: 17.62, ry: Math.PI, sx: 1.45, sy: 0.72, sz: 1,
+      amb: 1, diff: 0, emit: special ? 0.45 : 0.05, alpha: 1, fogK: 0.35, tint: [1, 1, 1],
+      special: special
+    });
+    sentencePanels.push(p);
+  });
+  addProp({
+    mesh: hplane, getTex: function () { return ringTex; },
+    x: 0, y: 0.07, z: 44, ry: 0, sx: 2.7, sy: 1, sz: 2.7,
+    amb: 1, diff: 0, emit: 0.2, alpha: 0.95, fogK: 0.4, tint: [1, 1, 1], blend: true, decal: true
+  });
+  addProp({
+    mesh: plane, getTex: function () { return glassTex; },
+    x: 5.82, y: 1.7, z: 34, ry: -Math.PI / 2, sx: 9.4, sy: 2.6, sz: 1,
+    amb: 1, diff: 0, emit: 0.15, alpha: 1, fogK: 0.5, tint: [1, 1, 1], blend: true
+  });
+  addProp({
+    mesh: plane, getTex: function () { return glassTex; },
+    x: -5.52, y: 2.05, z: 36.85, ry: Math.PI / 2, sx: 3.45, sy: 3.2, sz: 1,
+    amb: 1, diff: 0, emit: 0.1, alpha: 1, fogK: 0.55, tint: [1, 1, 1], blend: true
+  });
+
+  const characterRigs = [];
+  function makeHumanoid(opts) {
+    const ground = opts.y - opts.sy * 0.5;
+    const torsoH = opts.sy * 0.4;
+    const legH = opts.sy * 0.46;
+    const headH = opts.sy * 0.22;
+    const torsoW = opts.sx * 0.68;
+    const torsoD = opts.sz * 0.9;
+    const headW = opts.sx * 0.42;
+    const headD = opts.sz * 0.72;
+    const armW = opts.sx * 0.2;
+    const armH = torsoH * 0.84;
+    const armD = opts.sz * 0.65;
+    const legW = opts.sx * 0.26;
+    const legD = opts.sz * 0.72;
+
+    const rig = {
+      x: opts.x,
+      y: ground,
+      z: opts.z,
+      ry: opts.ry || 0,
+      alpha: opts.alpha == null ? 1 : opts.alpha,
+      widthScale: 1,
+      heightScale: 1,
+      depthScale: 1,
+      pose: { armL: 0, armR: 0, legL: 0, legR: 0, bob: 0, twist: 0, nod: 0 },
+      parts: []
+    };
+
+    function pushPart(role, lx, ly, lz, sx, sy, sz, tintMul) {
+      const tint = opts.tint;
+      const mul = tintMul || [1, 1, 1];
+      const prop = addProp({
+        mesh: doorBox,
+        getTex: function () { return whiteTex; },
+        x: opts.x, y: opts.y, z: opts.z, ry: opts.ry || 0,
+        sx: sx, sy: sy, sz: sz,
+        amb: opts.amb, diff: opts.diff, emit: opts.emit,
+        alpha: rig.alpha, fogK: opts.fogK, tint: [tint[0] * mul[0], tint[1] * mul[1], tint[2] * mul[2]],
+        blend: true
+      });
+      rig.parts.push({ role: role, prop: prop, lx: lx, ly: ly, lz: lz, sx: sx, sy: sy, sz: sz });
+    }
+
+    pushPart('torso', 0, legH + torsoH * 0.52, 0, torsoW, torsoH, torsoD, [1, 1, 1]);
+    pushPart('head', 0, legH + torsoH + headH * 0.58, 0, headW, headH, headD, [1.08, 1.08, 1.08]);
+    pushPart('armL', -torsoW * 0.62, legH + torsoH * 0.58, 0, armW, armH, armD, [0.92, 0.92, 0.92]);
+    pushPart('armR', torsoW * 0.62, legH + torsoH * 0.58, 0, armW, armH, armD, [0.92, 0.92, 0.92]);
+    pushPart('legL', -torsoW * 0.25, legH * 0.5, 0, legW, legH, legD, [0.86, 0.86, 0.86]);
+    pushPart('legR', torsoW * 0.25, legH * 0.5, 0, legW, legH, legD, [0.86, 0.86, 0.86]);
+
+    characterRigs.push(rig);
+    return rig;
+  }
+
+  function syncRig(rig) {
+    const c = Math.cos(rig.ry), s = Math.sin(rig.ry);
+    for (let i = 0; i < rig.parts.length; i++) {
+      const p = rig.parts[i];
+      const pose = rig.pose;
+      let lx = p.lx;
+      let ly = p.ly;
+      let lz = p.lz;
+      if (p.role === 'armL') { lz += pose.armL; ly -= Math.abs(pose.armL) * 0.18; }
+      else if (p.role === 'armR') { lz += pose.armR; ly -= Math.abs(pose.armR) * 0.18; }
+      else if (p.role === 'legL') { lz += pose.legL; }
+      else if (p.role === 'legR') { lz += pose.legR; }
+      else if (p.role === 'head') { ly += pose.nod; lz += pose.nod * 0.3; }
+      else if (p.role === 'torso') { lx += pose.twist; }
+      lx *= rig.widthScale;
+      ly = (ly + pose.bob) * rig.heightScale;
+      lz *= rig.depthScale;
+      p.prop.x = rig.x + lx * c + lz * s;
+      p.prop.z = rig.z - lx * s + lz * c;
+      p.prop.y = rig.y + ly;
+      p.prop.ry = rig.ry;
+      p.prop.sx = p.sx * rig.widthScale;
+      p.prop.sy = p.sy * rig.heightScale;
+      p.prop.sz = p.sz * rig.depthScale;
+      p.prop.alpha = rig.alpha;
+    }
+  }
+
+  const ghosts = [
+    { x: 2.1, z: 34.2, y: 0.95, sy: 1.75 },
+    { x: -2.75, z: 38, y: 2.05, sy: 1.15 },
+    { x: 0, z: 44, y: 0.95, sy: 1.75 },
+    { x: 1.5, z: 47.2, y: 0.95, sy: 1.75 }
+  ];
+  ghosts.forEach(function (g) {
+    g.rig = makeHumanoid({
+      x: g.x, y: g.y, z: g.z, ry: Math.PI, sx: 0.48, sy: g.sy, sz: 0.28,
+      amb: 0.55, diff: 0.36, emit: 0.06, alpha: 0.85, fogK: 0.45, tint: [.78, .8, .82]
+    });
+  });
+  const cyclist = makeHumanoid({
+    x: 8.1, y: 0.85, z: 30, ry: -Math.PI / 2, sx: 0.7, sy: 1.35, sz: 0.36,
+    amb: 0.58, diff: 0.44, emit: 0.06, alpha: 0.9, fogK: 0.35, tint: [.9, .9, .88]
+  });
+  const dancer = makeHumanoid({
+    x: dancerX, y: 1.05, z: dancerZ, ry: 0.4, sx: 0.52, sy: 1.85, sz: 0.3,
+    amb: 0.55, diff: 0.5, emit: 0.18, alpha: 0.95, fogK: 0.4, tint: [.92, .74, .46]
+  });
+  const horsePerson = makeHumanoid({
+    x: 5.85, y: 0.9, z: 77.15, ry: -Math.PI / 2, sx: 0.46, sy: 1.7, sz: 0.28,
+    amb: 0.55, diff: 0.42, emit: 0.08, alpha: 0.92, fogK: 0.4, tint: [.8, .78, .72]
+  });
+  const pairA = makeHumanoid({
+    x: -5.5, y: 0.9, z: 81.6, ry: 0.2, sx: 0.48, sy: 1.75, sz: 0.28,
+    amb: 0.55, diff: 0.4, emit: 0.08, alpha: 0.92, fogK: 0.4, tint: [.82, .8, .74]
+  });
+  const pairB = makeHumanoid({
+    x: -4.7, y: 0.9, z: 82.35, ry: -0.15, sx: 0.48, sy: 1.75, sz: 0.28,
+    amb: 0.55, diff: 0.4, emit: 0.08, alpha: 0.92, fogK: 0.4, tint: [.78, .8, .76]
+  });
+  const mealPerson = makeHumanoid({
+    x: -5, y: 0.95, z: 91.7, ry: Math.PI, sx: 0.48, sy: 1.7, sz: 0.28,
+    amb: 0.5, diff: 0.42, emit: 0.05, alpha: 0.9, fogK: 0.45, tint: [.62, .74, .66]
+  });
+  characterRigs.forEach(syncRig);
+
+  const doors = [24, 50, 65, 94].map(function (z) {
+    return {
+      z: z, t: 0, open: false,
+      prop: addProp({
+        mesh: doorBox, getTex: function () { return smallDoorTex; },
+        x: 0, y: 1.37, z: z, ry: 0, sx: 2.5, sy: 2.7, sz: 0.16,
+        amb: 1, diff: 0.15, emit: 0.12, alpha: 1, fogK: 0.55, tint: [1, 1, 1]
+      })
+    };
+  });
+  doors.forEach(function (d) {
+    blocks.push({ x0: -1.25, x1: 1.25, z0: d.z - 0.2, z1: d.z + 0.2, door: d });
+  });
+  const great = {
+    t: 0, open: false,
+    left: addProp({
+      mesh: doorBox, getTex: function () { return greatDoorTex; },
+      x: -3.08, y: 4.5, z: 107, ry: 0, sx: 6, sy: 9, sz: 0.28,
+      amb: 1, diff: 0.12, emit: 0.2, alpha: 1, fogK: 0.42, tint: [1, 1, 1]
+    }),
+    right: addProp({
+      mesh: doorBox, getTex: function () { return greatDoorTex; },
+      x: 3.08, y: 4.5, z: 107, ry: 0, sx: 6, sy: 9, sz: 0.28,
+      amb: 1, diff: 0.12, emit: 0.2, alpha: 1, fogK: 0.42, tint: [1, 1, 1]
+    })
+  };
+  const greatBlock = { x0: -6.1, x1: 6.1, z0: 106.75, z1: 107.25, great: true };
+  blocks.push(greatBlock);
+  function scenePlate(n, x, y, z, ry, w, h) {
+    return addProp({
+      mesh: plane, getTex: function () { return imgTex[n] || whiteTex; },
+      x: x, y: y, z: z, ry: ry, sx: w, sy: h, sz: 1,
+      amb: 1, diff: 0, emit: 0.16, alpha: 1, fogK: 0.08, tint: [1, 1, 1]
+    });
+  }
+  scenePlate(10, -8.9, 2.3, 9.15, Math.PI / 2, 2.45, 4.36);
+  scenePlate(11, 6.55, 2.3, 11.2, -Math.PI / 2, 2.45, 4.36);
+  const cityPlate = scenePlate(8, -5.62, 2.15, 36.85, Math.PI / 2, 3.5, 3.6);
+  cityPlate.getTex = function () { return imgTex.city || imgTex[8] || whiteTex; };
+  scenePlate(24, 0.38, 1.08, 56.92, Math.PI, 0.42, 0.53);
+  const gatePlate = scenePlate(13, 0, 5.15, 106.55, Math.PI, 5.2, 8.33);
+
+  function repPlane(ru, rv, flat) {
+    const b = new Buf();
+    if (flat) {
+      b.v(0.5, 0, -0.5, 0, 1, 0, 0, 0, 1, 1, 1);
+      b.v(-0.5, 0, -0.5, 0, 1, 0, ru, 0, 1, 1, 1);
+      b.v(-0.5, 0, 0.5, 0, 1, 0, ru, rv, 1, 1, 1);
+      b.v(0.5, 0, 0.5, 0, 1, 0, 0, rv, 1, 1, 1);
+    } else {
+      b.v(-0.5, -0.5, 0, 0, 0, 1, 0, 0, 1, 1, 1);
+      b.v(0.5, -0.5, 0, 0, 0, 1, ru, 0, 1, 1, 1);
+      b.v(0.5, 0.5, 0, 0, 0, 1, ru, rv, 1, 1, 1);
+      b.v(-0.5, 0.5, 0, 0, 0, 1, 0, rv, 1, 1, 1);
+    }
+    b.quad(0, 1, 2, 3);
+    return toMesh(b);
+  }
+  const skinWait = solidTex(34, 34, 38, 1);
+  function skin(c, o) {
+    const ru = o.tile ? Math.abs(o.w) / o.tile : (o.ru || 1);
+    const rv = o.tileV ? o.h / o.tileV : (o.tile && o.flat ? o.h / o.tile : (o.rv || 1));
+    return addProp({
+      mesh: repPlane(ru, rv, !!o.flat),
+      getTex: function () { return c.t || skinWait; },
+      x: o.x, y: o.y, z: o.z, ry: o.ry || 0,
+      sx: o.w, sy: o.flat ? 1 : o.h, sz: o.flat ? o.h : 1,
+      amb: o.amb == null ? 0.85 : o.amb, diff: o.diff == null ? 0.2 : o.diff, emit: o.emit || 0,
+      alpha: 1, fogK: o.fogK == null ? 0.85 : o.fogK, tint: o.tint || [1, 1, 1]
+    });
+  }
+  function wallSkin(c, x, ry, z0, z1, y0, y1, holes, o) {
+    let segs = [[z0, z1]];
+    (holes || []).forEach(function (h) {
+      const next = [];
+      segs.forEach(function (s) {
+        if (h[1] <= s[0] || h[0] >= s[1]) { next.push(s); return; }
+        if (h[0] > s[0]) next.push([s[0], h[0]]);
+        if (h[1] < s[1]) next.push([h[1], s[1]]);
+      });
+      segs = next;
+    });
+    segs.forEach(function (s) {
+      if (s[1] - s[0] < 0.1) return;
+      skin(c, Object.assign({}, o, { x: x, y: (y0 + y1) / 2, z: (s[0] + s[1]) / 2, ry: ry, w: s[1] - s[0], h: y1 - y0 }));
+    });
+  }
+  const L = Math.PI / 2, Rt = -Math.PI / 2;
+
+  function photo(n, x, y, z, ry, w, h) {
+    return addProp({
+      mesh: plane, getTex: function () { return imgTex[n] || whiteTex; },
+      x: x, y: y, z: z, ry: ry, sx: w, sy: h, sz: 1,
+      amb: 0.82, diff: 0.34, emit: 0.04, alpha: 1, fogK: 0.12, tint: [1, 1, 1]
+    });
+  }
+  const air = { amb: 0.86, diff: 0.24, emit: 0.02, fogK: 0.14, tint: [1, 1, 1] };
+  const grass = crop(9, 0, 0.78, 1, 0.22);
+  const fogField = crop(9, 0, 0.12, 1, 0.4, { w: 1024, h: 512 });
+  const stars = crop(11, 0, 0, 0.45, 0.28, { w: 1024, h: 512 });
+  skin(grass, Object.assign({ flat: true, x: 0, y: 0.06, z: 12, w: 13.6, h: 23.6, tile: 4.2 }, air));
+  skin(stars, Object.assign({ flat: true, x: 0, y: 4.62, z: 12, w: 13.6, h: 23.6, ru: 1, rv: 1 }, air));
+
+  const mud = crop(6, 0.4, 0.86, 0.22, 0.14);
+  const trenchSky = crop(6, 0.1, 0, 0.8, 0.22, { w: 1024, h: 256 });
+  skin(mud, Object.assign({ flat: true, x: 0, y: 0.06, z: 37, w: 11.6, h: 25.6, tile: 4 }, air));
+
+  const goldField = crop(24, 0.15, 0.5, 0.3, 0.22);
+  skin(goldField, Object.assign({ flat: true, x: 0, y: 0.06, z: 57.5, w: 9, h: 14.6, ru: 1, rv: 1 }, air));
+
+  const duskSky = crop(17, 0, 0, 1, 0.42, { w: 1024, h: 512 });
+  const seaSky = crop(18, 0.3, 0, 0.7, 0.48, { w: 1024, h: 512 });
+  const dirt = crop(17, 0.15, 0.66, 0.55, 0.16);
+  skin(dirt, Object.assign({ flat: true, x: 0, y: 0.06, z: 79.5, w: 19.6, h: 28.6, tile: 5 }, air));
+  addProp({
+    mesh: repPlane(1, 1, true), getTex: function () { return imgTex[21] || whiteTex; },
+    x: 0, y: 5.45, z: 79.5, ry: 0, sx: 18, sy: 1, sz: 13.5,
+    amb: 1, diff: 0, emit: 0.1, alpha: 1, fogK: 0.12, tint: [1, 1, 1]
+  });
+
+  const blood = crop(16, 0, 0.02, 1, 0.48, { w: 1024, h: 512 });
+  const ash = crop(16, 0.05, 0.75, 0.9, 0.22);
+  skin(ash, Object.assign({ flat: true, x: 0, y: 0.06, z: 108, w: 27.6, h: 27.6, tile: 6 }, air));
+  skin(blood, Object.assign({ flat: true, x: 0, y: 12.35, z: 108, w: 27.6, h: 27.6, ru: 1, rv: 1 }, air));
+
+  const gateStone = crop(13, 0.17, 0.22, 0.3, 0.32);
+  great.left.getTex = great.right.getTex = function () { return gateStone.t || greatDoorTex; };
+  great.left.tint = great.right.tint = [.78, .76, .72];
+  const quilt = crop(8, 0.2, 0.78, 0.55, 0.2);
+  addProp({
+    mesh: doorBox, getTex: function () { return quilt.t || skinWait; },
+    x: -4.85, y: 0.6, z: 36.45, ry: 0, sx: 1.26, sy: 0.2, sz: 1.39,
+    amb: 0.85, diff: 0.3, emit: 0.05, alpha: 1, fogK: 0.6, tint: [1, 1, 1]
+  });
+  const tray = crop(20, 0.18, 0.4, 0.55, 0.45);
+  skin(tray, { flat: true, x: 5.95, y: 0.977, z: 85.55, ry: L, w: 0.78, h: 1.4, ru: 1, rv: 1, amb: 1, diff: 0.1, emit: 0.15, fogK: 0.4 });
+  const cloth = crop(22, 0.02, 0.9, 0.96, 0.1);
+  skin(cloth, { flat: true, x: -5, y: 0.767, z: 90.6, ry: Rt, w: 0.8, h: 1.5, ru: 1, rv: 1, fogK: 0.5 });
+
+  const totem = { ry: 0 };
+  const token = { x: 0, y: 1, z: 57, ry: 0, visible: false, plaque: null };
+
+  const flags = { word: false, still: false, letter: false, gaveAll: false, gesture: false, placed: false, sentNote: false };
+  const gave = {};
+  const story = { name: '', line: '', shownName: '', shownLine: '' };
+  const chapterSurveys = [null, null, null, null, null];
+  const surveyDone = [false, false, false, false, false];
+  const surveyAfter = [null, null, null, null, null];
+  const difficulty = {
+    modeLabel: '進階',
+    interactRadiusScale: 0.82,
+    facingDotMin: 0.35,
+    walkSpeed: 4.1,
+    runSpeed: 6.4,
+    stillRadius: 1.05,
+    stillSeconds: 4.2,
+    holdSeconds: 3.8,
+    holdZoneX: 1.9,
+    noteReturnSeconds: 2.2
+  };
+  let pendingSurvey = -1;
+  const said = new Set();
+  const entered = [false, false, false, false, false];
+  let started = false, uiBlock = false, endOn = false;
+  let nextUseAt = 0;
+  let stillT = 0, hold = 0, sendT = -1, pairScale = 1;
+  let sayUntil = 0;
+  const player = { x: 0, z: 3.6, yaw: Math.PI, pitch: -0.02 };
+  let eye = 1.62, fov = 68;
+  const keys = {};
+  let dragging = false, dragMoved = false, lastX = 0, lastY = 0;
+  const fogNow = R[0].fog.slice();
+
+  const chapterNames = ['等一個回音', '碰不到', '說給不在的人', '人就在旁邊', '動作沒有被接住'];
+  const commonQuestions = [
+    ['平靜獨處', '寂寞落單'],
+    ['熱鬧共鳴', '獨自承受'],
+    ['被陪伴支持', '孤立無援'],
+    ['滿足安適', '渴望連結'],
+    ['情感流動', '麻木冷漠'],
+    ['自在交流', '格格不入'],
+    ['安心歸屬', '客居異鄉'],
+    ['清醒沉浸', '抽離解離'],
+    ['存在踏實', '存在稀薄'],
+    ['被理解接納', '無人問津'],
+    ['圓滿釋懷', '悵然若失'],
+    ['被認可支持', '孤軍奮戰']
+  ];
+  const surveyGroups = [
+    {
+      name: '虛無／抽離',
+      items: '9、10、11、12',
+      description: '針對高度去人化、幾何無限延伸、空白迷霧與無盡循環的空間感知。',
+      questions: commonQuestions
+    },
+    {
+      name: '疏離／冷漠',
+      items: '1、2、3、4、5、6、7、8',
+      description: '針對冷調黑白紀實、物理規則、高樓獨居窗景與旁觀者視角的距離感。',
+      questions: commonQuestions
+    },
+    {
+      name: '空虛／遺世',
+      items: '23、24',
+      description: '針對承載歷史記憶的微小器物、古文明遺跡與宇宙尺度的渺小失落感。',
+      questions: commonQuestions
+    },
+    {
+      name: '寂寞／孤單',
+      items: '17、18、19、20、21、22',
+      description: '針對身處人群、派對散場、奇幻場域或日常用餐中，個體卻顯得落單的心理狀態。',
+      questions: commonQuestions
+    },
+    {
+      name: '絕望／悲壯',
+      items: '13、14、15、16',
+      description: '針對極端壓迫、宿命代價、瘋狂反叛與高張力對抗下的孤注一擲。',
+      questions: commonQuestions
+    }
+  ];
+  const chapterLines = [
+    '你在一套已經在走的地方醒來。沒有人回答你。',
+    '你看見人了。中間還是隔著一層。',
+    '這裡可以做一件留給不在的人的東西。',
+    '旁邊有人了。',
+    '你還是要把那個動作做完。'
+  ];
+  const stations = [
+    { id: 'dance', x: -3.5, z: 72, label: '舞者', line: '她朝你鼓掌，沒有伸手。' },
+    { id: 'horse', x: 4.7, z: 77, label: '傳話人', line: '這匹馬是開場送出去的，要說成他們的勝利。得留一個人守在旁邊把話說完。傳話的人不會活著回來。' },
+    { id: 'pair', x: -3.2, z: 82, label: '並肩', line: '你們在一起。這個尺寸的世界，叫不到你們。' },
+    { id: 'drawer', x: 5.6, z: 86, label: '抽屜', line: '他找了一輩子，要的是時間寶石。抽屜拉開，滿滿都是無限寶石。那一顆在這裡並不稀奇。' },
+    { id: 'meal', x: -3.2, z: 89.6, label: '晚飯', line: '對面的人用你的聲音說，這件事不能講。' }
+  ];
+
+  const SHOW_HINTS = true;
+  const lineEl = document.getElementById('line');
+  const promptEl = document.getElementById('prompt');
+  const captionEl = document.getElementById('caption');
+  const goalEl = document.getElementById('goal');
+  const holdEl = document.getElementById('hold');
+  const flashEl = document.getElementById('chapterFlash');
+  const carryEl = document.getElementById('carryChip');
+  const chapEls = document.querySelectorAll('#chapters li');
+  const modal = document.getElementById('modal');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalText = document.getElementById('modalText');
+  const modalBody = document.getElementById('modalBody');
+  const modalActions = document.getElementById('modalActions');
+  const startHint = document.querySelector('#start .hint');
+
+  if (startHint) {
+    startHint.textContent = '目前模式：' + difficulty.modeLabel + '。互動判定更精準、移動速度略降、等待條件更嚴格。';
+  }
+
+  function say(msg, ms) {
+    lineEl.textContent = msg;
+    sayUntil = performance.now() + (ms || 4600);
+  }
+  function sayOnce(key, msg) {
+    if (said.has(key)) return;
+    said.add(key);
+    say(msg);
+  }
+  function chapterIndex(z) {
+    if (z < 24) return 0;
+    if (z < 50) return 1;
+    if (z < 65) return 2;
+    if (z < 94) return 3;
+    return 4;
+  }
+  function showChapter(i) {
+    flashEl.textContent = '　' + ['一', '二', '三', '四', '五'][i] + '　' + chapterNames[i];
+    flashEl.classList.add('show');
+    clearTimeout(showChapter._t);
+    showChapter._t = setTimeout(function () { flashEl.classList.remove('show'); }, 2600);
+    say(chapterLines[i], 4200);
+  }
+  function saveSurvey(i, scores) {
+    const group = surveyGroups[i];
+    chapterSurveys[i] = {
+      scores: scores.slice(),
+      answers: group.questions.map(function (pair, idx) {
+        return {
+          question: 'Q' + String(idx + 1) + '_' + pair[0] + '↔' + pair[1] + '（-3=偏左，0=中立，3=偏右）',
+          answer: String(scores[idx])
+        };
+      }),
+      at: new Date().toISOString()
+    };
+    surveyDone[i] = true;
+    const done = surveyAfter[i];
+    surveyAfter[i] = null;
+    if (done) done();
+  }
+  function openChapterSurvey(i) {
+    const idxText = ['一', '二', '三', '四', '五'][i];
+    const group = surveyGroups[i];
+    const scores = group.questions.map(function () { return null; });
+    openModal(
+      '第' + idxText + '組問卷｜' + group.name,
+      '意象：' + group.items + '。' + group.description,
+      function (body, actions) {
+        const hint = document.createElement('p');
+        hint.className = 'small';
+        hint.textContent = '每題 -3 至 3 分：-3 極偏左、0 中立、3 極偏右。';
+        body.appendChild(hint);
+
+        group.questions.forEach(function (pair, qIdx) {
+          const q = document.createElement('p');
+          q.textContent = 'Q' + String(qIdx + 1) + '_' + pair[0] + '↔' + pair[1];
+          body.appendChild(q);
+
+          const row = document.createElement('div');
+          row.className = 'row';
+          for (let n = -3; n <= 3; n++) {
+            (function (value) {
+              const c = document.createElement('button');
+              c.type = 'button'; c.className = 'choice'; c.textContent = (value > 0 ? '+' : '') + String(value);
+              c.addEventListener('click', function () {
+                scores[qIdx] = value;
+                row.querySelectorAll('.choice').forEach(function (el) { el.classList.remove('on'); });
+                c.classList.add('on');
+              });
+              row.appendChild(c);
+            })(n);
+          }
+          body.appendChild(row);
+        });
+
+        actions.appendChild(btn('送出問卷', true, function () {
+          const missing = [];
+          scores.forEach(function (value, idx) {
+            if (value === null || value === undefined) missing.push('Q' + String(idx + 1));
+          });
+          if (missing.length) {
+            modalText.textContent = '請先完成第 ' + missing.join('、') + ' 題。';
+            return;
+          }
+          closeModal();
+          saveSurvey(i, scores);
+        }));
+      }
+    );
+  }
+  function requestChapterSurvey(i, after) {
+    if (i < 0 || i > 4) return;
+    if (typeof after === 'function') surveyAfter[i] = after;
+    if (surveyDone[i]) {
+      if (surveyAfter[i]) {
+        const done = surveyAfter[i];
+        surveyAfter[i] = null;
+        done();
+      }
+      return;
+    }
+    pendingSurvey = i;
+  }
+  function flushPendingSurvey() {
+    if (pendingSurvey < 0 || uiBlock || !started || endOn) return;
+    const i = pendingSurvey;
+    pendingSurvey = -1;
+    openChapterSurvey(i);
+  }
+  function wound(s) {
+    const t = Array.from(s);
+    if (t.length <= 2) return (t[0] || '') + '…';
+    return t.slice(0, Math.max(2, Math.ceil(t.length * 0.5))).join('') + '……';
+  }
+  function woundName(s) {
+    const t = Array.from(s);
+    if (!t.length) return '□';
+    t[t.length - 1] = '□';
+    return t.join('');
+  }
+  function goalText() {
+    if (!flags.word) return '走到發亮的句子前面，改掉一個字';
+    if (!flags.still) return '站進地上的圓，不要動';
+    if (!flags.letter) return '到台子前面，把話留下來';
+    if (!flags.sentNote) return '等它回來';
+    if (!flags.gaveAll) return '把東西遞給場上的每一處';
+    if (!flags.gesture) return '到大門前，按住 E，把動作做完';
+    if (!flags.placed) return '走進門裡，把東西放下';
+    return '話還在。人仍然不在。';
+  }
+  function inWalk(x, z) {
+    for (let i = 0; i < R.length; i++) {
+      const r = R[i];
+      if (x > r.x0 + 0.55 && x < r.x1 - 0.55 && z > r.z0 + 0.55 && z < r.z1 - 0.55) return true;
+    }
+    for (let i = 0; i < doors.length; i++) {
+      const d = doors[i];
+      if (Math.abs(x) < 1.12 && z > d.z - 1.15 && z < d.z + 1.15) return true;
+    }
+    return false;
+  }
+  function hitBlock(x, z) {
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      if (b.door && b.door.t > 0.84) continue;
+      if (b.great && great.t > 0.84) continue;
+      if (x > b.x0 - 0.32 && x < b.x1 + 0.32 && z > b.z0 - 0.32 && z < b.z1 + 0.32) return true;
+    }
+    return false;
+  }
+  function canWalk(x, z) { return inWalk(x, z) && !hitBlock(x, z); }
+
+  function facingDot(x, y, z) {
+    const cp = Math.cos(player.pitch);
+    const fx = Math.sin(player.yaw) * cp;
+    const fy = Math.sin(player.pitch);
+    const fz = -Math.cos(player.yaw) * cp;
+    const dx = x - player.x, dy = y - eye, dz = z - player.z;
+    const len = Math.hypot(dx, dy, dz) || 1;
+    return { dot: (dx / len) * fx + (dy / len) * fy + (dz / len) * fz, dist: len };
+  }
+
+  const interacts = [
+    { x: -6.1, y: 1.5, z: 8.2, r: 1.7, prompt: '敲牆', ready: function () { return true; }, use: function () { sayOnce('knock', '你敲了。另一個時間裡，沒有人轉過來。'); } },
+    { x: 0, y: 0.8, z: 8.2, r: 1.5, prompt: '看椅子', ready: function () { return true; }, use: function () { say('位子留好了。人沒有來。'); } },
+    { x: 5.0, y: 1, z: 6.2, r: 1.8, prompt: '看艙', ready: function () { return true; }, use: function () { say('你不記得自己怎麼上路。這裡沒有第二個人。'); } },
+    { x: 1.2, y: 1.7, z: 17.6, r: 1.7, prompt: '改這一格', ready: function () { return !flags.word; }, use: openWord },
+    { x: -3.5, y: 1.7, z: 17.6, r: 1.5, prompt: '看句子', ready: function () { return true; }, use: function () { say(flags.word ? '其他幾格還在重複。' : '這一句，跟旁邊那句一樣。'); } },
+    { x: -4.4, y: 1.5, z: 27, r: 1.8, prompt: '站到窗邊', ready: function () { return true; }, use: function () { say('這是他自己的窗戶。他要把窗外的家留下來，在窗邊站了超過八個小時。那天會動的，都沒有進到畫面裡。', 6200); } },
+    { x: -4.2, y: 1.5, z: 42.2, r: 1.8, prompt: '看雲', ready: function () { return true; }, use: function () { say('仗要結束了。結束的方式是這個。雲還在升，下面那個地方不會再有人回答。', 5600); } },
+    { x: 0, y: 1.2, z: 30.5, r: 1.6, prompt: '看陀螺', ready: function () { return true; }, use: openTotem },
+    { x: 0, y: 1, z: 57.2, r: 1.8, prompt: '把話留下', ready: function () { return !flags.letter; }, use: openLetter }
+  ];
+  stations.forEach(function (s) {
+    interacts.push({
+      x: s.x, y: 1.4, z: s.z, r: 1.85, prompt: '把東西遞給' + s.label, label: s.label,
+      ready: function () { return flags.sentNote; },
+      use: function () {
+        const first = !gave[s.id];
+        gave[s.id] = true;
+        const n = Object.keys(gave).length;
+        if (first && n === stations.length) {
+          flags.gaveAll = true;
+          doors[3].open = true;
+          say(s.line + '沒有人收下。門開了。', 5200);
+          requestChapterSurvey(3);
+        } else say(s.line);
+      }
+    });
+  });
+  interacts.push({
+    x: 0, y: 1.1, z: 114, r: 1.7, prompt: '把東西放下',
+    ready: function () { return flags.gesture && !flags.placed; },
+    use: function () {
+      flags.placed = true;
+      token.visible = true;
+      say('你把它放下了。話還在。人仍然不在。', 5200);
+      requestChapterSurvey(4, function () { setTimeout(showEnd, 900); });
+    }
+  });
+  interacts.forEach(function (it) {
+    it.r *= difficulty.interactRadiusScale;
+  });
+
+  function nearestInteract() {
+    let best = null, score = -1;
+    for (let i = 0; i < interacts.length; i++) {
+      const it = interacts[i];
+      if (it.ready && !it.ready()) continue;
+      const dx = it.x - player.x, dz = it.z - player.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > it.r) continue;
+      const f = facingDot(it.x, it.y, it.z);
+      if (f.dot < difficulty.facingDotMin) continue;
+      const s = f.dot * 2 - dist * 0.15;
+      if (s > score) { score = s; best = it; }
+    }
+    return best;
+  }
+  function tryUse() {
+    if (!started || uiBlock || endOn) return;
+    const now = performance.now();
+    if (now < nextUseAt) return;
+    const it = nearestInteract();
+    if (it) {
+      nextUseAt = now + 240;
+      it.use();
+    }
+  }
+
+  function openModal(title, text, build) {
+    uiBlock = true;
+    keys.KeyE = false; keys.Space = false;
+    modalTitle.textContent = title;
+    modalText.textContent = text;
+    modalBody.replaceChildren();
+    modalActions.replaceChildren();
+    build(modalBody, modalActions);
+    modal.hidden = false;
+  }
+  function closeModal() { modal.hidden = true; uiBlock = false; }
+  function btn(label, primary, fn) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    if (primary) b.className = 'primary';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function openWord() {
+    openModal('這一格可以改', '牆上寫著同一句：「沒有人會回答。」改一個字，迴圈只會把那一格記下來。', function (body, actions) {
+      actions.appendChild(btn('把「回答」拿掉', true, function () {
+        flags.word = true;
+        doors[0].open = true;
+        closeModal();
+        say('迴圈記下了這一格。沒有人接。', 4800);
+        requestChapterSurvey(0);
+      }));
+      actions.appendChild(btn('先不改', false, closeModal));
+    });
+  }
+  function openLetter() {
+    let chosen = '';
+    const options = ['我還在往回走', '你不用等我', '這個你留著'];
+    openModal('留給不在的人', '寫下要給誰。選一句放進去。它會被送出去，不要等回信。', function (body, actions) {
+      const input = document.createElement('input');
+      input.type = 'text'; input.maxLength = 8; input.placeholder = '一個名字'; input.id = 'who';
+      body.appendChild(input);
+      options.forEach(function (op) {
+        const c = document.createElement('button');
+        c.type = 'button'; c.className = 'choice'; c.textContent = op;
+        c.addEventListener('click', function () {
+          chosen = op;
+          body.querySelectorAll('.choice').forEach(function (el) { el.classList.remove('on'); });
+          c.classList.add('on');
+        });
+        body.appendChild(c);
+      });
+      setTimeout(function () { input.focus(); }, 30);
+      actions.appendChild(btn('送出去', true, function () {
+        const name = input.value.trim();
+        if (!name) { modalText.textContent = '先寫下要給誰。'; input.focus(); return; }
+        if (!chosen) { modalText.textContent = '先選一句要留下的話。'; return; }
+        story.name = name; story.line = chosen;
+        flags.letter = true;
+        sendT = 0;
+        closeModal();
+        say('送出去了。', 2200);
+      }));
+      actions.appendChild(btn('先不留', false, closeModal));
+    });
+  }
+  function openTotem() {
+    openModal('陀螺還在轉', '他轉它，是要確認自己在不在現實。他沒有看完，轉向孩子走去。電影停在最後一幕，陀螺還在轉。', function (body, actions) {
+      actions.appendChild(btn('留下來盯著它', false, function () {
+        closeModal();
+        say('它沒有倒。也沒有人告訴你，它會不會倒。', 4800);
+      }));
+      actions.appendChild(btn('轉向前面的人', true, function () {
+        closeModal();
+        player.yaw = Math.PI;
+        player.pitch = 0;
+        say('你沒有等它倒下。往前走。它留在後面，還在轉。', 5200);
+      }));
+    });
+  }
+  function openPhoto() {
+    flags.still = true;
+    doors[1].open = true;
+    openModal('曝光完成', '他站在自己的窗邊，要留下窗外的家。曝光超過八個小時。那天會動的人，都沒有進到畫面裡。這張照片後來很長一段時間，沒有人知道它還在。', function (body, actions) {
+      actions.appendChild(btn('收起照片', true, function () {
+        closeModal();
+        say('那天活著的，都沒有留下。', 4200);
+        requestChapterSurvey(1);
+      }));
+    });
+  }
+
+  function showEnd() {
+    if (endOn) return;
+    endOn = true;
+    const body = document.getElementById('endBody');
+    body.replaceChildren();
+    function p(text, cls) {
+      const el = document.createElement('p');
+      if (cls) el.className = cls;
+      el.textContent = text;
+      body.appendChild(el);
+      return el;
+    }
+    p('你改過一句話。迴圈記下了，沒有人接。');
+    p('你停在原地，讓一張照片完成。裡面沒有活的人。');
+    p('你留給 ' + story.shownName + '：' + story.shownLine);
+    p('你把它遞向場上的人。沒有人收下。');
+    p('你把動作做完。門開了，人沒有回來。你少了一小段。');
+    p('主題是孤寂。五種方式，都是一句話交不出去。', 'small');
+    const surveyTitle = document.createElement('p');
+    surveyTitle.className = 'small';
+    surveyTitle.textContent = '意象群組問卷紀錄';
+    body.appendChild(surveyTitle);
+    surveyGroups.forEach(function (group, i) {
+      const row = document.createElement('div');
+      row.className = 'small';
+      const s = chapterSurveys[i];
+      if (s) {
+        const doneCount = (s.scores || []).filter(function (value) { return value !== null && value !== undefined; }).length;
+        row.textContent = '第' + (i + 1) + '組 ' + group.name + '（圖 ' + group.items + '）｜已完成 ' + doneCount + '/' + group.questions.length + ' 題';
+      } else {
+        row.textContent = '第' + (i + 1) + '組 ' + group.name + '（圖 ' + group.items + '）｜未填寫';
+      }
+      body.appendChild(row);
+    });
+    const list = document.createElement('div');
+    list.className = 'small';
+    surveyGroups.forEach(function (group, i) {
+      const d = document.createElement('div');
+      d.textContent = '第' + (i + 1) + '群 ' + group.name + '　' + group.items;
+      list.appendChild(d);
+    });
+    body.appendChild(list);
+    document.getElementById('end').hidden = false;
+  }
+
+  function buildSurveyCsv() {
+    const headers = ['GroupIndex', 'GroupName', 'Items', 'Timestamp'];
+    commonQuestions.forEach(function (pair, idx) {
+      headers.push('Q' + (idx + 1) + '_' + pair[0] + '↔' + pair[1]);
+    });
+    const rows = [headers];
+    surveyGroups.forEach(function (group, i) {
+      const s = chapterSurveys[i];
+      const row = ['第' + (i + 1) + '組', group.name, group.items, s ? s.at : ''];
+      for (let q = 0; q < commonQuestions.length; q++) {
+        const val = (s && s.scores && s.scores[q] !== null && s.scores[q] !== undefined) ? s.scores[q] : '';
+        row.push(val);
+      }
+      rows.push(row);
+    });
+    function cell(value) {
+      return '"' + String(value == null ? '' : value).replace(/"/g, '""') + '"';
+    }
+    return '\uFEFF' + rows.map(function (row) {
+      return row.map(cell).join(',');
+    }).join('\r\n');
+  }
+  function exportSurveyCsv() {
+    const blob = new Blob([buildSurveyCsv()], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '沒有回音_問卷紀錄.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  document.getElementById('begin').addEventListener('click', function () {
+    started = true;
+    player.yaw = Math.PI;
+    player.pitch = 0;
+    document.getElementById('start').hidden = true;
+    entered[0] = true;
+    showChapter(0);
+  });
+  document.getElementById('again').addEventListener('click', function () { location.reload(); });
+  document.getElementById('print').addEventListener('click', function () { window.print(); });
+  document.getElementById('exportCsv').addEventListener('click', exportSurveyCsv);
+  document.getElementById('stay').addEventListener('click', function () {
+    document.getElementById('end').hidden = true;
+    endOn = false;
+    let rec = document.getElementById('reopen');
+    if (!rec) {
+      rec = document.createElement('button');
+      rec.id = 'reopen';
+      rec.type = 'button';
+      rec.textContent = '打開紀錄';
+      rec.style.cssText = 'position:fixed;z-index:5;right:20px;top:18px;';
+      rec.addEventListener('click', function () {
+        document.getElementById('end').hidden = false;
+        endOn = true;
+        rec.remove();
+      });
+      document.body.appendChild(rec);
+    }
+  });
+  document.getElementById('closeTeacher').addEventListener('click', function () {
+    document.getElementById('teacher').hidden = true;
+  });
+  function toggleTeacher() {
+    const t = document.getElementById('teacher');
+    t.hidden = !t.hidden;
+  }
+
+  window.addEventListener('keydown', function (e) {
+    const tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (e.code === 'Escape') document.activeElement.blur();
+      return;
+    }
+    if (e.code === 'Tab') { e.preventDefault(); if (started) toggleTeacher(); return; }
+    if (e.code === 'Space' || e.code.indexOf('Arrow') === 0) e.preventDefault();
+    keys[e.code] = true;
+    if (e.code === 'KeyM' && !e.repeat) toggleSound();
+    if (!e.repeat && (e.code === 'KeyE' || e.code === 'Space')) tryUse();
+    if (e.code === 'Escape') {
+      if (!modal.hidden) closeModal();
+      const teacher = document.getElementById('teacher');
+      if (teacher && !teacher.hidden) teacher.hidden = true;
+    }
+  });
+  window.addEventListener('keyup', function (e) { keys[e.code] = false; });
+  canvas.addEventListener('pointerdown', function (e) {
+    if (!started || uiBlock) return;
+    dragging = true; dragMoved = false; lastX = e.clientX; lastY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    if (Math.abs(dx) + Math.abs(dy) > 3) dragMoved = true;
+    player.yaw += dx * 0.0042;
+    player.pitch -= dy * 0.0036;
+    if (player.pitch > 1.15) player.pitch = 1.15;
+    if (player.pitch < -1.05) player.pitch = -1.05;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener('pointerup', function () {
+    if (dragging && !dragMoved) tryUse();
+    dragging = false;
+  });
+  canvas.addEventListener('pointercancel', function () {
+    dragging = false;
+  });
+
+  let actx = null, master = null, osc = null;
+  let audioOn = false;
+  function toggleSound() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      actx = new AC();
+      master = actx.createGain();
+      master.gain.value = 0;
+      master.connect(actx.destination);
+      osc = actx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = 74;
+      const osc2 = actx.createOscillator();
+      osc2.type = 'triangle';
+      osc2.frequency.value = 110;
+      const g2 = actx.createGain();
+      g2.gain.value = 0.25;
+      osc.connect(master);
+      osc2.connect(g2); g2.connect(master);
+      osc.start(); osc2.start();
+    }
+    audioOn = !audioOn;
+    if (actx.state === 'suspended') actx.resume();
+    master.gain.linearRampToValueAtTime(audioOn ? 0.02 : 0, actx.currentTime + 0.25);
+  }
+
+  const labelRoot = document.getElementById('labels');
+  const labelEls = {};
+  function placeLabel(id, text, x, y, z, maxDist) {
+    let el = labelEls[id];
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'wlabel';
+      labelRoot.appendChild(el);
+      labelEls[id] = el;
+    }
+    const f = facingDot(x, y, z);
+    const p = (text && f.dist < (maxDist || 8) && f.dot > 0.35) ? worldToScreen(x, y, z) : null;
+    if (!p) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+    el.style.left = p.x + 'px';
+    el.style.top = p.y + 'px';
+    el.textContent = text;
+  }
+
+  const P = new Float32Array(16), V = new Float32Array(16), VP = new Float32Array(16), M = new Float32Array(16);
+  function perspective(out, fovy, aspect, near, far) {
+    const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+    out[0] = f / aspect; out[1] = 0; out[2] = 0; out[3] = 0;
+    out[4] = 0; out[5] = f; out[6] = 0; out[7] = 0;
+    out[8] = 0; out[9] = 0; out[10] = (far + near) * nf; out[11] = -1;
+    out[12] = 0; out[13] = 0; out[14] = 2 * far * near * nf; out[15] = 0;
+  }
+  function lookAt(out, ex, ey0, ez, cx, cy, cz) {
+    let zx = ex - cx, zy = ey0 - cy, zz = ez - cz;
+    let len = Math.hypot(zx, zy, zz) || 1;
+    zx /= len; zy /= len; zz /= len;
+    let xx = zz, xy = 0, xz = -zx;
+    len = Math.hypot(xx, xy, xz) || 1;
+    xx /= len; xy /= len; xz /= len;
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+    out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+    out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+    out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+    out[12] = -(xx * ex + xy * ey0 + xz * ez);
+    out[13] = -(yx * ex + yy * ey0 + yz * ez);
+    out[14] = -(zx * ex + zy * ey0 + zz * ez);
+    out[15] = 1;
+  }
+  function mul(out, a, b) {
+    for (let c = 0; c < 4; c++) {
+      for (let r = 0; r < 4; r++) {
+        out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+      }
+    }
+  }
+  function setModel(x, y, z, ry, sx, sy, sz) {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    M[0] = c * sx; M[1] = 0; M[2] = -s * sx; M[3] = 0;
+    M[4] = 0; M[5] = sy; M[6] = 0; M[7] = 0;
+    M[8] = s * sz; M[9] = 0; M[10] = c * sz; M[11] = 0;
+    M[12] = x; M[13] = y; M[14] = z; M[15] = 1;
+  }
+  function worldToScreen(x, y, z) {
+    const c0 = VP[0] * x + VP[4] * y + VP[8] * z + VP[12];
+    const c1 = VP[1] * x + VP[5] * y + VP[9] * z + VP[13];
+    const c3 = VP[3] * x + VP[7] * y + VP[11] * z + VP[15];
+    if (c3 <= 0.08) return null;
+    const nx = c0 / c3, ny = c1 / c3;
+    if (nx < -1.2 || nx > 1.2 || ny < -1.2 || ny > 1.2) return null;
+    return { x: (nx * 0.5 + 0.5) * canvas.clientWidth, y: (0.5 - ny * 0.5) * canvas.clientHeight };
+  }
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.floor(canvas.clientWidth * dpr));
+    const h = Math.max(1, Math.floor(canvas.clientHeight * dpr));
+    if (canvas.width === w && canvas.height === h) return;
+    canvas.width = w;
+    canvas.height = h;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(prog);
+    gl.enable(gl.DEPTH_TEST);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function drawMesh(mesh, tex, amb, diff, emit, alpha, fogK, tint, blend, decal) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 44, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 44, 12);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 44, 24);
+    gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 44, 32);
+    gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(2); gl.enableVertexAttribArray(3);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ibo);
+    gl.uniformMatrix4fv(loc.m, false, M);
+    gl.uniform3fv(loc.tint, tint);
+    gl.uniform1f(loc.amb, amb);
+    gl.uniform1f(loc.diff, diff);
+    gl.uniform1f(loc.emit, emit);
+    gl.uniform1f(loc.alpha, alpha);
+    gl.uniform1f(loc.fogK, fogK);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    if (blend || alpha < 0.99) {
+      gl.enable(gl.BLEND);
+      gl.depthMask(false);
+    } else {
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+    }
+    if (decal) { gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2); }
+    else gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+  }
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  let last = performance.now();
+  let lookCap = '';
+
+  function frame(now) {
+    resize();
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.05) dt = 0.05;
+    const time = now / 1000;
+
+    if (!started) {
+      player.yaw = Math.PI + Math.sin(time * 0.18) * 0.32;
+      player.pitch = -0.05 + Math.sin(time * 0.12) * 0.04;
+    } else if (!uiBlock) {
+      if (keys.ArrowLeft) player.yaw -= dt * 1.7;
+      if (keys.ArrowRight) player.yaw += dt * 1.7;
+      if (keys.ArrowUp && !keys.KeyW) { /* move below */ }
+      const fx = Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+      const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
+      let mx = 0, mz = 0;
+      if (keys.KeyW || keys.ArrowUp) { mx += fx; mz += fz; }
+      if (keys.KeyS || keys.ArrowDown) { mx -= fx; mz -= fz; }
+      if (keys.KeyD) { mx += rx; mz += rz; }
+      if (keys.KeyA) { mx -= rx; mz -= rz; }
+      const len = Math.hypot(mx, mz);
+      const speed = keys.ShiftLeft || keys.ShiftRight ? difficulty.runSpeed : difficulty.walkSpeed;
+      if (len > 0) {
+        mx = mx / len * speed * dt; mz = mz / len * speed * dt;
+        if (canWalk(player.x + mx, player.z)) player.x += mx;
+        if (canWalk(player.x, player.z + mz)) player.z += mz;
+      }
+      const moving = len > 0.1;
+      const inRing = Math.hypot(player.x, player.z - 44) < difficulty.stillRadius && player.z < 50 && player.z > 40;
+      if (!flags.still && inRing && !moving) stillT += dt;
+      else if (!flags.still) stillT = Math.max(0, stillT - dt * 0.65);
+      if (!flags.still && stillT >= difficulty.stillSeconds) openPhoto();
+
+      const inHold = flags.gaveAll && !flags.gesture && Math.abs(player.x) < difficulty.holdZoneX && player.z > 100.4 && player.z < 105.6;
+      const holding = inHold && (keys.KeyE || keys.Space);
+      if (holding) hold += dt / difficulty.holdSeconds;
+      else hold = Math.max(0, hold - dt * 0.7);
+      if (!flags.gesture && hold >= 1) {
+        flags.gesture = true;
+        story.shownName = woundName(story.name);
+        story.shownLine = wound(story.line);
+        great.open = true;
+        say('門開了。人沒有回來。你少了一小段。', 5200);
+      }
+    }
+
+    if (sendT >= 0) {
+      sendT += dt;
+      if (!flags.sentNote && sendT > difficulty.noteReturnSeconds) {
+        flags.sentNote = true;
+        doors[2].open = true;
+        say('沒有回信。它回到你手上。', 4600);
+        requestChapterSurvey(2);
+      }
+    }
+
+    flushPendingSurvey();
+
+    const nearPair = Math.hypot(player.x + 5.1, player.z - 82) < 3.3 && player.z > 70 && player.z < 90;
+    const targetEye = nearPair ? 0.74 : 1.62;
+    const targetScale = nearPair ? 0.46 : 1;
+    const targetFov = nearPair ? 78 : 68;
+    eye += (targetEye - eye) * Math.min(1, dt * 2.4);
+    fov += (targetFov - fov) * Math.min(1, dt * 2.4);
+    pairScale += (targetScale - pairScale) * Math.min(1, dt * 2.4);
+    [pairA, pairB].forEach(function (p, i) {
+      const s = pairScale * (i === 1 ? 1.02 : 1);
+      p.widthScale = s;
+      p.heightScale = s;
+      p.depthScale = s;
+    });
+    if (nearPair) sayOnce('pairscale', '你們站在一起。這個房間忽然變得太大。');
+
+    doors.forEach(function (d) {
+      const target = d.open ? 1 : 0;
+      d.t += (target - d.t) * Math.min(1, dt * 2.4);
+      d.prop.x = d.t * 2.15;
+    });
+    const gt = great.open ? 1 : 0;
+    great.t += (gt - great.t) * Math.min(1, dt * 1.6);
+    great.left.x = -3.08 - great.t * 5.4;
+    great.right.x = 3.08 + great.t * 5.4;
+    gatePlate.alpha = great.t > 0.18 ? 0 : 1;
+
+    sentencePanels.forEach(function (p) {
+      if (p.special) p.emit = flags.word ? 0.08 : 0.1 + Math.sin(time * 3) * 0.05;
+    });
+    totem.ry = time * 1.6;
+    cyclist.z = 29.5 + ((time * 1.7) % 8.5);
+    dancer.ry = Math.sin(time * 1.3) * 0.5;
+
+    const walk = Math.sin(time * 6.2) * 0.09;
+    cyclist.pose.legL = walk;
+    cyclist.pose.legR = -walk;
+    cyclist.pose.armL = -walk * 0.9;
+    cyclist.pose.armR = walk * 0.9;
+    cyclist.pose.bob = Math.sin(time * 12.4) * 0.015;
+
+    const danceA = Math.sin(time * 3.4) * 0.16;
+    const danceB = Math.cos(time * 2.6) * 0.14;
+    dancer.pose.armL = danceA;
+    dancer.pose.armR = -danceA * 0.8;
+    dancer.pose.legL = danceB * 0.35;
+    dancer.pose.legR = -danceB * 0.35;
+    dancer.pose.bob = Math.sin(time * 2.2) * 0.03;
+    dancer.pose.twist = Math.sin(time * 2.6) * 0.04;
+
+    horsePerson.pose.armR = Math.sin(time * 1.7) * 0.08;
+    horsePerson.pose.nod = Math.sin(time * 1.2) * 0.015;
+
+    mealPerson.pose.nod = Math.sin(time * 0.8) * 0.01;
+    mealPerson.pose.armL = Math.sin(time * 0.7) * 0.03;
+
+    pairA.pose.bob = Math.sin(time * 1.1) * 0.012;
+    pairB.pose.bob = Math.sin(time * 1.1 + 0.9) * 0.012;
+    pairA.pose.armR = Math.sin(time * 1.3) * 0.04;
+    pairB.pose.armL = Math.cos(time * 1.3) * 0.04;
+
+    ghosts.forEach(function (g) {
+      const d = Math.hypot(player.x - g.x, player.z - g.z);
+      const a = Math.max(0, Math.min(1, (d - 0.85) / 2.3));
+      g.rig.alpha = 0.15 + a * 0.75;
+      g.rig.pose.bob = Math.sin(time * 1.9 + g.x * 0.7) * 0.035;
+      g.rig.pose.armL = Math.sin(time * 2.1 + g.z * 0.2) * 0.04;
+      g.rig.pose.armR = -g.rig.pose.armL;
+      g.rig.pose.nod = Math.sin(time * 1.5 + g.z * 0.15) * 0.012;
+      if (a < 0.25) sayOnce('fade', '你一靠近，人就留不住。');
+    });
+    characterRigs.forEach(syncRig);
+
+    if (flags.letter) {
+      token.visible = true;
+      if (!flags.sentNote) {
+        const k = Math.min(sendT, 1.25) / 1.25;
+        token.x = 0; token.z = 56.7;
+        token.y = 1.05 + Math.sin(k * Math.PI) * 0.9;
+        token.ry = time * 2;
+      } else if (!flags.placed) {
+        const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+        const fx = Math.sin(player.yaw) * cp, fy = sp, fz = -Math.cos(player.yaw) * cp;
+        const rx = Math.cos(player.yaw), rz = Math.sin(player.yaw);
+        token.x = player.x + fx * 0.48 + rx * 0.26;
+        token.y = eye - 0.32 + fy * 0.48;
+        token.z = player.z + fz * 0.48 + rz * 0.26;
+        token.ry = -player.yaw;
+      } else {
+        token.x = 0; token.y = 1.22; token.z = 114; token.ry = time * 0.4;
+      }
+    }
+
+    const ci = chapterIndex(player.z);
+    if (started && !entered[ci]) { entered[ci] = true; showChapter(ci); }
+    chapEls.forEach(function (el, i) { el.className = i === ci ? 'on' : ''; });
+    goalEl.textContent = started ? goalText() : '';
+    carryEl.style.display = flags.sentNote && !flags.placed ? 'block' : 'none';
+    carryEl.textContent = '手上　給' + (flags.gesture ? story.shownName : story.name);
+
+    const room = R[ci];
+    for (let k = 0; k < 3; k++) fogNow[k] += (room.fog[k] - fogNow[k]) * Math.min(1, dt * 1.4);
+
+    const cp = Math.cos(player.pitch), sp = Math.sin(player.pitch);
+    const fx = Math.sin(player.yaw) * cp, fy = sp, fz = -Math.cos(player.yaw) * cp;
+    const camY = eye + (started && !uiBlock ? Math.sin(time * 2.2) * 0.012 : 0);
+    lookAt(V, player.x, camY, player.z, player.x + fx, camY + fy, player.z + fz);
+    perspective(P, fov * Math.PI / 180, canvas.width / canvas.height, 0.06, 150);
+    mul(VP, P, V);
+
+    gl.uniformMatrix4fv(loc.vp, false, VP);
+    gl.uniform3fv(loc.fogColor, fogNow);
+    gl.uniform3f(loc.cam, player.x, camY, player.z);
+    gl.uniform1f(loc.fogNear, room.near);
+    gl.uniform1f(loc.fogFar, room.far);
+    gl.clearColor(fogNow[0], fogNow[1], fogNow[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    setModel(0, 0, 0, 0, 1, 1, 1);
+    drawMesh(archMesh, noiseTex, 0.34, 0.22, 0.02, 1, 1, [1, 1, 1], false, false);
+    setModel(0, 0, 0, 0, 1, 1, 1);
+    drawMesh(lightMesh, whiteTex, 1, 0, 1.5, 1, 0.65, [1, 1, 1], false, false);
+
+    setModel(0, 0.98, 30.5, totem.ry, 1, 1, 1);
+    drawMesh(totemMesh, whiteTex, 0.72, 0.7, 0.22, 1, 0.4, [.93, .93, .95], false, false);
+
+    const opaque = [], blended = [];
+    for (let i = 0; i < props.length; i++) (props[i].blend ? blended : opaque).push(props[i]);
+    function paint(p) {
+      setModel(p.x, p.y, p.z, p.ry || 0, p.sx || 1, p.sy || 1, p.sz || 1);
+      drawMesh(p.mesh, p.getTex(), p.amb, p.diff, p.emit, p.alpha == null ? 1 : p.alpha, p.fogK == null ? 1 : p.fogK, p.tint, !!p.blend, !!p.decal);
+    }
+    opaque.forEach(paint);
+    blended.sort(function (a, b) {
+      return Math.hypot(b.x - player.x, b.z - player.z) - Math.hypot(a.x - player.x, a.z - player.z);
+    });
+    blended.forEach(paint);
+    if (token.visible) {
+      setModel(token.x, token.y, token.z, token.ry, 1, 1, 1);
+      drawMesh(tokenMesh, whiteTex, 1, 0.2, 0.55, 1, 0.25, [.86, .68, .32], false, false);
+      setModel(token.x, token.y + 0.12, token.z, token.ry, 0.12, 0.22, 0.08);
+      drawMesh(doorBox, whiteTex, 1, 0.2, 0.3, 1, 0.25, [.95, .9, .8], false, false);
+    }
+
+    lookCap = '';
+    let bestDot = 0.9;
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i];
+      if (!p.cap) continue;
+      const f = facingDot(p.x, p.y, p.z);
+      if (f.dist < 7.5 && f.dot > bestDot) { bestDot = f.dot; lookCap = p.cap; }
+    }
+    captionEl.textContent = lookCap;
+
+    const it = (!uiBlock && started) ? nearestInteract() : null;
+    const inRing = Math.hypot(player.x, player.z - 44) < difficulty.stillRadius && !flags.still && started;
+    const inHold = flags.gaveAll && !flags.gesture && Math.abs(player.x) < difficulty.holdZoneX && player.z > 100.4 && player.z < 105.6;
+    if (SHOW_HINTS) {
+      if (inRing) promptEl.textContent = '不要動　' + stillT.toFixed(1) + ' / ' + difficulty.stillSeconds;
+      else if (inHold) promptEl.textContent = '按住 E，把動作做完';
+      else if (it) promptEl.textContent = it.prompt + '　E';
+      else promptEl.textContent = '';
+    } else {
+      promptEl.textContent = '';
+    }
+    if (now > sayUntil && !inRing) lineEl.textContent = '';
+    holdEl.style.display = inHold ? 'block' : 'none';
+    holdEl.style.setProperty('--p', String(Math.max(0, Math.min(1, hold)) * 100));
+
+    if (SHOW_HINTS && !flags.word) placeLabel('word', '這一格可以改', 1.2, 2.25, 17.62, 9);
+    else placeLabel('word', '', 0, 0, 0);
+    if (SHOW_HINTS && !flags.still && player.z > 36 && player.z < 50) placeLabel('ring', '停在這裡', 0, 1.5, 44, 7);
+    else placeLabel('ring', '', 0, 0, 0);
+    if (SHOW_HINTS && player.z > 24 && player.z < 33) placeLabel('window', '窗邊', -4.4, 1.9, 27, 8);
+    else placeLabel('window', '', 0, 0, 0);
+    if (SHOW_HINTS && player.z > 28 && player.z < 36) placeLabel('top', '陀螺', 0, 2.05, 30.5, 7);
+    else placeLabel('top', '', 0, 0, 0);
+    if (SHOW_HINTS && player.z > 38 && player.z < 48) placeLabel('cloud', '雲', -4.2, 1.9, 42.2, 7);
+    else placeLabel('cloud', '', 0, 0, 0);
+    if (SHOW_HINTS && !flags.letter && player.z > 50 && player.z < 64) placeLabel('bench', '把話留下', 0, 1.7, 57.2, 7);
+    else placeLabel('bench', '', 0, 0, 0);
+    stations.forEach(function (s) {
+      const show = SHOW_HINTS && flags.sentNote && !gave[s.id];
+      placeLabel('st' + s.id, show ? s.label : '', s.x, 2.05, s.z, 8);
+    });
+    if (inHold) placeLabel('door', '大門', 0, 5.5, 107, 14);
+    else placeLabel('door', '', 0, 0, 0);
+
+    if (audioOn && osc) {
+      const f = [74, 82, 98, 70, 64][ci];
+      osc.frequency.setTargetAtTime(f, actx.currentTime, 0.4);
+    }
+
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
